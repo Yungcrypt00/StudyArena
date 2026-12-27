@@ -233,7 +233,8 @@ h1 {
 
 /* ---------- Room ---------- */
 .room-grid { display: grid; gap: 1.5rem; }
-.room-actions { margin-bottom: 1.25rem; }
+.room-actions { margin-bottom: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.you-tag { color: var(--cyan); border-color: rgba(34, 211, 238, 0.45); }
 .join-row { display: flex; gap: 0.6rem; }
 .join-row input { text-transform: uppercase; }
 .room-status { font-weight: 600; }
