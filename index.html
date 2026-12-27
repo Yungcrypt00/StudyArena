@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="StudyArena — plan your CGPA backwards, prioritise the courses that matter most, then lock in with your study room.">
+  <title>StudyArena — Plan it. Lock in. Earn it.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#planner">Skip to CGPA planner</a>
+
+  <header class="site-header">
+    <nav class="nav container" aria-label="Main navigation">
+      <a class="brand" href="#top" aria-label="StudyArena home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>StudyArena</span>
+      </a>
+      <div class="nav-links">
+        <a href="#planner">Planner</a>
+        <a href="#room">Study Room</a>
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+      </div>
+      <a class="btn btn-small btn-primary" href="#planner">Plan my CGPA</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- ================= HERO ================= -->
+    <section class="hero container">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> CGPA planner + study accountability</p>
+        <h1>Plan it. Lock in.<br><span class="gradient-text">Earn it.</span></h1>
+        <p class="hero-sub">
+          Don't just calculate your CGPA. Plan it — then lock in with your people.
+          StudyArena works out the grades you need, shows which courses matter most,
+          and turns tonight's study goal into a room you show up to.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#planner">Start planning</a>
+          <a class="btn btn-ghost" href="#room">Enter a study room</a>
+        </div>
+        <ul class="hero-points">
+          <li>Backwards CGPA planning on a 5.0 scale</li>
+          <li>Course impact &amp; priority ranking</li>
+          <li>Focus timer, check-ins &amp; streaks</li>
+        </ul>
+      </div>
+
+      <div class="hero-card" aria-label="Illustrative study room preview">
+        <div class="hero-card-head">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span class="live-label">Demo room preview</span>
+        </div>
+        <h2>Night Grind</h2>
+        <p class="muted">Tonight's goal: highest-impact course first</p>
+        <ul class="preview-list">
+          <li><span class="avatar avatar-purple" aria-hidden="true">Y</span> You <span class="preview-time">locked in</span></li>
+          <li><span class="avatar avatar-cyan" aria-hidden="true">A</span> Ada <span class="demo-tag">demo</span> <span class="preview-time">focused</span></li>
+          <li><span class="avatar avatar-pink" aria-hidden="true">T</span> Tunde <span class="demo-tag">demo</span> <span class="preview-time">focused</span></li>
+        </ul>
+        <p class="hero-card-note">Room members shown here are a local demo. Realtime multi-user rooms are on the roadmap.</p>
+      </div>
+    </section>
+
+    <!-- ================= CGPA PLANNER ================= -->
+    <section id="planner" class="section container" aria-labelledby="planner-heading">
+      <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> Step 1 · Plan</p>
+      <h2 id="planner-heading" class="section-title">CGPA Planner</h2>
+      <p class="section-sub">
+        Enter where you are and where you want to be. StudyArena calculates the average
+        grade points you need this semester, projects your CGPA from your expected grades,
+        and ranks courses by how much they can move your result.
+        Everything is saved in your browser.
+      </p>
+
+      <div class="planner-grid">
+        <div class="panel">
+          <h3>Your starting point</h3>
+          <div class="field-grid">
+            <div class="field">
+              <label for="currentCgpa">Current CGPA (0–5.0)</label>
+              <input id="currentCgpa" type="number" min="0" max="5" step="0.01" inputmode="decimal" value="4.21">
+            </div>
+            <div class="field">
+              <label for="unitsCompleted">Units completed</label>
+              <input id="unitsCompleted" type="number" min="0" step="1" inputmode="numeric" value="90">
+            </div>
+            <div class="field">
+              <label for="targetCgpa">Target CGPA (0–5.0)</label>
+              <input id="targetCgpa" type="number" min="0" max="5" step="0.01" inputmode="decimal" value="4.30">
+            </div>
+          </div>
+
+          <div class="courses-head">
+            <h3>This semester's courses</h3>
+            <div class="courses-actions">
+              <button id="loadSampleBtn" class="btn btn-small btn-ghost" type="button">Load sample</button>
+              <button id="clearCoursesBtn" class="btn btn-small btn-ghost" type="button">Clear</button>
+            </div>
+          </div>
+          <p class="muted small">Sample courses are editable examples — replace them with your real courses and units.</p>
+
+          <div class="course-table-wrap">
+            <table class="course-table">
+              <thead>
+                <tr>
+                  <th scope="col">Course</th>
+                  <th scope="col">Units</th>
+                  <th scope="col">Expected grade</th>
+                  <th scope="col"><span class="sr-only">Remove</span></th>
+                </tr>
+              </thead>
+              <tbody id="courseRows"></tbody>
+            </table>
+            <p id="noCoursesMsg" class="muted" hidden>No courses yet. Add your first course below to see projections.</p>
+          </div>
+
+          <form id="addCourseForm" class="add-course">
+            <div class="field">
+              <label for="newCourseName">Course name</label>
+              <input id="newCourseName" type="text" placeholder="e.g. Cardiovascular Physiology" autocomplete="off">
+            </div>
+            <div class="field field-narrow">
+              <label for="newCourseUnits">Units</label>
+              <input id="newCourseUnits" type="number" min="1" max="12" step="1" value="3">
+            </div>
+            <div class="field field-narrow">
+              <label for="newCourseGrade">Expected</label>
+              <select id="newCourseGrade">
+                <option value="5" selected>A (5)</option>
+                <option value="4">B (4)</option>
+                <option value="3">C (3)</option>
+                <option value="2">D (2)</option>
+                <option value="1">E (1)</option>
+                <option value="0">F (0)</option>
+              </select>
+            </div>
+            <button class="btn btn-primary add-btn" type="submit">Add course</button>
+          </form>
+          <p class="muted small">Grade scale: A = 5 · B = 4 · C = 3 · D = 2 · E = 1 · F = 0. Change any expected grade to run a what-if scenario.</p>
+        </div>
+
+        <div class="panel results-panel" aria-live="polite">
+          <h3>Your projection</h3>
+          <div class="result-main">
+            <span class="result-label">Projected CGPA</span>
+            <span id="projectedCgpa" class="result-value">—</span>
+            <span id="projectedNote" class="muted small"></span>
+          </div>
+          <dl class="result-list">
+            <div>
+              <dt>Semester units</dt>
+              <dd id="semesterUnits">0</dd>
+            </div>
+            <div>
+              <dt>Expected semester GPA</dt>
+              <dd id="semesterGpa">—</dd>
+            </div>
+            <div>
+              <dt>Average grade points needed</dt>
+              <dd id="requiredAverage">—</dd>
+            </div>
+            <div>
+              <dt>Target status</dt>
+              <dd><span id="targetStatus" class="status-pill status-neutral">Add courses</span></dd>
+            </div>
+          </dl>
+          <p id="targetMessage" class="target-message"></p>
+
+          <h3 class="priority-heading">Study priority ranking</h3>
+          <p class="muted small">
+            Ranked by CGPA impact: how many CGPA points you lose if that course drops one grade.
+            Study from the top.
+          </p>
+          <ol id="priorityList" class="priority-list"></ol>
+          <p id="priorityEmpty" class="muted" hidden>Add courses to see which ones matter most.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= STUDY ROOM ================= -->
+    <section id="room" class="section container" aria-labelledby="room-heading">
+      <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> Step 2 · Lock in</p>
+      <h2 id="room-heading" class="section-title">Study Room</h2>
+      <p class="section-sub">
+        Create a room or join with a code, set tonight's goal, run the focus timer,
+        and check in when you're done. This hackathon version runs locally in your browser:
+        room members marked “demo” are simulated, and realtime multi-user rooms
+        (Firebase/Supabase) are the next step.
+      </p>
+
+      <div class="room-grid">
+        <div class="panel">
+          <h3>Room</h3>
+          <div class="field">
+            <label for="roomName">Room name</label>
+            <input id="roomName" type="text" placeholder="e.g. Physiology Night Grind" autocomplete="off">
+          </div>
+          <div class="room-actions">
+            <button id="createRoomBtn" class="btn btn-primary" type="button">Create room</button>
+          </div>
+          <div class="field">
+            <label for="joinCode">Join with a room code</label>
+            <div class="join-row">
+              <input id="joinCode" type="text" placeholder="e.g. ARENA7" autocomplete="off" maxlength="12">
+              <button id="joinRoomBtn" class="btn btn-ghost" type="button">Join</button>
+            </div>
+          </div>
+          <p id="roomStatus" class="room-status" aria-live="polite">No room yet. Create one or join with a code.</p>
+
+          <h3 class="sub-heading">Members</h3>
+          <ul id="memberList" class="member-list"></ul>
+        </div>
+
+        <div class="panel">
+          <h3>Tonight's goal</h3>
+          <div class="field">
+            <label for="goalInput">What are you studying?</label>
+            <input id="goalInput" type="text" placeholder="e.g. Cardiovascular physiology — cardiac cycle" autocomplete="off">
+          </div>
+          <button id="suggestGoalBtn" class="btn btn-small btn-ghost" type="button">Suggest from my planner</button>
+          <p id="goalSuggestion" class="muted small" aria-live="polite"></p>
+
+          <h3 class="sub-heading">Focus timer</h3>
+          <div class="timer-presets" role="group" aria-label="Timer presets">
+            <button class="btn btn-small btn-ghost preset-btn" type="button" data-minutes="25">25 min</button>
+            <button class="btn btn-small btn-ghost preset-btn" type="button" data-minutes="50">50 min</button>
+            <button class="btn btn-small btn-ghost preset-btn" type="button" data-minutes="90">90 min</button>
+            <span class="custom-timer">
+              <label class="sr-only" for="customMinutes">Custom minutes</label>
+              <input id="customMinutes" type="number" min="1" max="600" step="1" placeholder="Custom">
+              <button id="customTimerBtn" class="btn btn-small btn-ghost" type="button">Set</button>
+            </span>
+          </div>
+          <p id="timerDisplay" class="timer-display" aria-live="off">50:00</p>
+          <p id="timerState" class="muted small" aria-live="polite">Ready when you are.</p>
+          <div class="timer-actions">
+            <button id="startPauseBtn" class="btn btn-primary" type="button">Start focus</button>
+            <button id="resetTimerBtn" class="btn btn-ghost" type="button">Reset</button>
+          </div>
+
+          <h3 class="sub-heading">Check in</h3>
+          <div class="field">
+            <label for="checkinNote">What did you cover?</label>
+            <input id="checkinNote" type="text" placeholder="e.g. Finished cardiac cycle + ECG basics" autocomplete="off">
+          </div>
+          <button id="checkinBtn" class="btn btn-primary" type="button">Check in</button>
+          <p id="checkinStatus" class="muted small" aria-live="polite"></p>
+        </div>
+
+        <div class="panel">
+          <h3>Your streak</h3>
+          <div class="streak-row">
+            <span id="streakCount" class="streak-value">0</span>
+            <span class="muted">day streak</span>
+          </div>
+          <p class="muted small"><span id="totalCheckins">0</span> total check-ins · <span id="totalFocusMinutes">0</span> focused minutes logged</p>
+
+          <h3 class="sub-heading">Room leaderboard</h3>
+          <p class="muted small">Focused minutes. Demo members are simulated for this local version.</p>
+          <ol id="leaderboardList" class="leaderboard-list"></ol>
+
+          <h3 class="sub-heading">Recent check-ins</h3>
+          <ul id="checkinList" class="checkin-list"></ul>
+          <p id="checkinEmpty" class="muted small">No check-ins yet. Finish a focus session and log it.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= HOW IT WORKS ================= -->
+    <section id="how" class="section container" aria-labelledby="how-heading">
+      <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> The loop</p>
+      <h2 id="how-heading" class="section-title">How StudyArena works</h2>
+      <ol class="loop-grid">
+        <li class="loop-card">
+          <span class="loop-num">1</span>
+          <h3>Plan</h3>
+          <p>Set your current CGPA and target. StudyArena works backwards to the grades you need.</p>
+        </li>
+        <li class="loop-card">
+          <span class="loop-num">2</span>
+          <h3>Prioritise</h3>
+          <p>See which courses move your CGPA most, so revision time goes where it matters.</p>
+        </li>
+        <li class="loop-card">
+          <span class="loop-num">3</span>
+          <h3>Lock in</h3>
+          <p>Join your room, set tonight's goal, and run the focus timer with your people.</p>
+        </li>
+        <li class="loop-card">
+          <span class="loop-num">4</span>
+          <h3>Check in</h3>
+          <p>Log what you covered. Streaks and the leaderboard keep consistency visible.</p>
+        </li>
+        <li class="loop-card">
+          <span class="loop-num">5</span>
+          <h3>Track</h3>
+          <p>Update expected grades as scores come in and watch your projection respond.</p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ================= FEATURES ================= -->
+    <section id="features" class="section container" aria-labelledby="features-heading">
+      <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> Features</p>
+      <h2 id="features-heading" class="section-title">Built for real student life</h2>
+      <div class="features-grid">
+        <article class="feature-card">
+          <h3>Backwards CGPA planning</h3>
+          <p>Not just “what is my CGPA?” but “what do I need, course by course, to hit my target?” — with an honest realistic / tight / impossible status.</p>
+        </article>
+        <article class="feature-card">
+          <h3>What-if simulator</h3>
+          <p>Change any expected grade and your projected CGPA, required average, and priorities update instantly.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Impact ranking</h3>
+          <p>Every course is scored by the CGPA cost of dropping one grade, so you study the battlegrounds first.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Accountability rooms</h3>
+          <p>Room codes, tonight's goal, a focus timer, check-ins, streaks, and a leaderboard — social pressure, used kindly.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Works anywhere</h3>
+          <p>Plain HTML, CSS, and JavaScript. No build step, no sign-up wall — open it and plan. Your data stays in your browser.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Hackathon MVP, honest scope</h3>
+          <p>This version is a local demo: rooms and demo members run on your device. Realtime rooms with Firebase/Supabase are the next milestone.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="cta container" aria-labelledby="cta-heading">
+      <h2 id="cta-heading">Your target CGPA is a plan, not a wish.</h2>
+      <p>Set the target. See the grades you need. Lock in tonight.</p>
+      <a class="btn btn-primary" href="#planner">Plan it now</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>StudyArena</strong> — Plan it. Lock in. Earn it.</p>
+      <p class="muted">Built by Cipher · Hackathon MVP · Rooms are a local demo pending a realtime backend.</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
