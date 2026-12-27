@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="StudyArena — plan your CGPA backwards, prioritise the courses that matter most, then lock in with your study room.">
-  <title>StudyArena — Plan it. Lock in. Earn it.</title>
+  <meta name="description" content="StudyArena: plan your CGPA backwards, prioritise the courses that matter most, then lock in with your study room.">
+  <title>StudyArena: Plan it. Lock in. Earn it.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
@@ -36,7 +36,7 @@
         <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> CGPA planner + study accountability</p>
         <h1>Plan it. Lock in.<br><span class="gradient-text">Earn it.</span></h1>
         <p class="hero-sub">
-          Don't just calculate your CGPA. Plan it — then lock in with your people.
+          Don't just calculate your CGPA. Plan it, then lock in with your people.
           StudyArena works out the grades you need, shows which courses matter most,
           and turns tonight's study goal into a room you show up to.
         </p>
@@ -83,7 +83,7 @@
           <h3>Your starting point</h3>
           <div class="field-grid">
             <div class="field">
-              <label for="currentCgpa">Current CGPA (0–5.0)</label>
+              <label for="currentCgpa">Current CGPA (0 to 5.0)</label>
               <input id="currentCgpa" type="number" min="0" max="5" step="0.01" inputmode="decimal" value="4.21">
             </div>
             <div class="field">
@@ -91,7 +91,7 @@
               <input id="unitsCompleted" type="number" min="0" step="1" inputmode="numeric" value="90">
             </div>
             <div class="field">
-              <label for="targetCgpa">Target CGPA (0–5.0)</label>
+              <label for="targetCgpa">Target CGPA (0 to 5.0)</label>
               <input id="targetCgpa" type="number" min="0" max="5" step="0.01" inputmode="decimal" value="4.30">
             </div>
           </div>
@@ -103,7 +103,7 @@
               <button id="clearCoursesBtn" class="btn btn-small btn-ghost" type="button">Clear</button>
             </div>
           </div>
-          <p class="muted small">Sample courses are editable examples — replace them with your real courses and units.</p>
+          <p class="muted small">Sample courses are editable examples. Replace them with your real courses and units.</p>
 
           <div class="course-table-wrap">
             <table class="course-table">
@@ -149,7 +149,7 @@
           <h3>Your projection</h3>
           <div class="result-main">
             <span class="result-label">Projected CGPA</span>
-            <span id="projectedCgpa" class="result-value">—</span>
+            <span id="projectedCgpa" class="result-value">N/A</span>
             <span id="projectedNote" class="muted small"></span>
           </div>
           <dl class="result-list">
@@ -159,11 +159,11 @@
             </div>
             <div>
               <dt>Expected semester GPA</dt>
-              <dd id="semesterGpa">—</dd>
+              <dd id="semesterGpa">N/A</dd>
             </div>
             <div>
               <dt>Average grade points needed</dt>
-              <dd id="requiredAverage">—</dd>
+              <dd id="requiredAverage">N/A</dd>
             </div>
             <div>
               <dt>Target status</dt>
@@ -221,7 +221,7 @@
           <h3>Tonight's goal</h3>
           <div class="field">
             <label for="goalInput">What are you studying?</label>
-            <input id="goalInput" type="text" placeholder="e.g. Cardiovascular physiology — cardiac cycle" autocomplete="off">
+            <input id="goalInput" type="text" placeholder="e.g. Cardiovascular physiology, cardiac cycle" autocomplete="off">
           </div>
           <button id="suggestGoalBtn" class="btn btn-small btn-ghost" type="button">Suggest from my planner</button>
           <p id="goalSuggestion" class="muted small" aria-live="polite"></p>
@@ -312,7 +312,7 @@
       <div class="features-grid">
         <article class="feature-card">
           <h3>Backwards CGPA planning</h3>
-          <p>Not just “what is my CGPA?” but “what do I need, course by course, to hit my target?” — with an honest realistic / tight / impossible status.</p>
+          <p>Not just “what is my CGPA?” but “what do I need, course by course, to hit my target?”, with an honest realistic / tight / impossible status.</p>
         </article>
         <article class="feature-card">
           <h3>What-if simulator</h3>
@@ -324,11 +324,11 @@
         </article>
         <article class="feature-card">
           <h3>Accountability rooms</h3>
-          <p>Room codes, tonight's goal, a focus timer, check-ins, streaks, and a leaderboard — social pressure, used kindly.</p>
+          <p>Room codes, tonight's goal, a focus timer, check-ins, streaks, and a leaderboard, social pressure, used kindly.</p>
         </article>
         <article class="feature-card">
           <h3>Works anywhere</h3>
-          <p>Plain HTML, CSS, and JavaScript. No build step, no sign-up wall — open it and plan. Your data stays in your browser.</p>
+          <p>Plain HTML, CSS, and JavaScript. No build step, no sign-up wall, open it and plan. Your data stays in your browser.</p>
         </article>
         <article class="feature-card">
           <h3>Hackathon MVP, honest scope</h3>
@@ -346,7 +346,7 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p><strong>StudyArena</strong> — Plan it. Lock in. Earn it.</p>
+      <p><strong>StudyArena</strong>: Plan it. Lock in. Earn it.</p>
       <p class="muted">Built by Cipher · Hackathon MVP · Rooms are a local demo pending a realtime backend.</p>
     </div>
   </footer>

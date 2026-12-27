@@ -1,7 +1,7 @@
 "use strict";
 
 /* ============================================================
-   StudyArena — plain JavaScript, no build step.
+   StudyArena, plain JavaScript, no build step.
    Planner + local study-room demo, persisted in localStorage.
    ============================================================ */
 
@@ -199,7 +199,7 @@ if (typeof document !== "undefined") {
 
   function fmt(value, digits) {
     return value === null || value === undefined || Number.isNaN(value)
-      ? "—" : Number(value).toFixed(digits === undefined ? 2 : digits);
+      ? "N/A" : Number(value).toFixed(digits === undefined ? 2 : digits);
   }
 
   /* ----- Planner rendering ----- */
@@ -261,8 +261,8 @@ if (typeof document !== "undefined") {
 
   function neededGradeText(needed) {
     if (needed === null) return "";
-    if (needed <= 0) return "Target holds even without this course — still, bank the grade.";
-    if (needed > 5) return "Even an A here is not enough on its own — other courses must carry more.";
+    if (needed <= 0) return "Target holds even without this course, still, bank the grade.";
+    if (needed > 5) return "Even an A here is not enough on its own, other courses must carry more.";
     const letter = POINT_TO_GRADE[Math.ceil(clamp(needed, 0, 5))];
     return "Needs about " + needed.toFixed(2) + " grade points (≈ " + letter + ") if other courses go as expected.";
   }
@@ -278,7 +278,7 @@ if (typeof document !== "undefined") {
     els.semesterUnits.textContent = String(plan.semesterUnits);
     els.semesterGpa.textContent = fmt(plan.semesterGpa);
     els.requiredAverage.textContent = plan.requiredAverage === null
-      ? "—"
+      ? "N/A"
       : fmt(Math.max(0, plan.requiredAverage)) + " / 5.00";
 
     const statusMap = {
@@ -289,10 +289,10 @@ if (typeof document !== "undefined") {
       "realistic": ["Realistic", "status-good",
         "You need an average of " + fmt(plan.requiredAverage) + " grade points this semester. Challenging, but very doable with a plan."],
       "tight": ["Tight", "status-tight",
-        "You need an average of " + fmt(plan.requiredAverage) + " grade points — near-perfect. Every high-unit course is a battleground. Consider whether the target is for this semester or graduation."],
+        "You need an average of " + fmt(plan.requiredAverage) + " grade points, near-perfect. Every high-unit course is a battleground. Consider whether the target is for this semester or graduation."],
       "impossible": ["Not this semester", "status-bad",
         "Hitting " + fmt(plan.targetCgpa) + " this semester would need an average of " + fmt(plan.requiredAverage) +
-        " grade points, above the 5.00 maximum. Lower the semester target or spread it over more semesters — the plan still shows your best path."]
+        " grade points, above the 5.00 maximum. Lower the semester target or spread it over more semesters, the plan still shows your best path."]
     };
     const [label, cls, message] = statusMap[plan.status];
     els.targetStatus.textContent = label;
@@ -304,7 +304,7 @@ if (typeof document !== "undefined") {
       const li = document.createElement("li");
       const impactText = course.grade > 0
         ? "Dropping one grade costs ≈ " + course.impact.toFixed(3) + " CGPA points"
-        : "Already at F — every grade gained here is pure recovery";
+        : "Already at F. Every grade gained here is pure recovery";
       li.innerHTML =
         '<span class="priority-title">' + escapeHtml(course.name) + "</span>" +
         '<span class="priority-meta">' + course.units + " units · expected " +
@@ -399,7 +399,7 @@ if (typeof document !== "undefined") {
       els.roomStatus.innerHTML =
         "You're in <strong>" + escapeHtml(state.room.name) + "</strong> · code " +
         '<span class="room-code">' + escapeHtml(state.room.code) + "</span>" +
-        " — share the code with your people. (Local demo: members below marked demo are simulated.)";
+        ", share the code with your people. (Local demo: members below marked demo are simulated.)";
     } else {
       els.roomStatus.textContent = "No room yet. Create one or join with a code.";
     }
@@ -432,7 +432,7 @@ if (typeof document !== "undefined") {
   els.joinRoomBtn.addEventListener("click", () => {
     const code = els.joinCode.value.trim().toUpperCase();
     if (!code) {
-      els.roomStatus.textContent = "Enter a room code first — or create a room and share yours.";
+      els.roomStatus.textContent = "Enter a room code first, or create a room and share yours.";
       els.joinCode.focus();
       return;
     }
@@ -455,7 +455,7 @@ if (typeof document !== "undefined") {
       els.goalSuggestion.textContent = "Add courses in the planner first, then I can suggest your highest-impact study goal.";
       return;
     }
-    const suggestion = top.name + " — highest CGPA impact (" + top.units + " units, expected " +
+    const suggestion = top.name + ", highest CGPA impact (" + top.units + " units, expected " +
       POINT_TO_GRADE[top.grade] + ")";
     els.goalInput.value = suggestion;
     state.goal = suggestion;
@@ -533,7 +533,7 @@ if (typeof document !== "undefined") {
   els.customTimerBtn.addEventListener("click", () => {
     const mins = parseInt(els.customMinutes.value, 10);
     if (!mins || mins < 1) {
-      els.timerState.textContent = "Enter custom minutes first (1–600).";
+      els.timerState.textContent = "Enter custom minutes first (1 to 600).";
       els.customMinutes.focus();
       return;
     }
@@ -636,7 +636,7 @@ if (typeof document !== "undefined") {
     stopTimer();
     timer.remainingSec = timer.durationSec;
     els.timerState.textContent = "Checked in. Set the next goal whenever you're ready.";
-    els.checkinStatus.textContent = "Checked in — streak updated. Consistency is the whole game.";
+    els.checkinStatus.textContent = "Checked in. Streak updated. Consistency is the whole game.";
     renderTimer();
     renderRoom();
     renderCheckins();

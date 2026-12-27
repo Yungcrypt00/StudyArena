@@ -4,17 +4,17 @@
 
 StudyArena is a hackathon MVP that merges two ideas into one student-success loop:
 
-1. **CGPA Planner** — plan your CGPA backwards. Enter your current CGPA, units completed,
+1. **CGPA Planner**: plan your CGPA backwards. Enter your current CGPA, units completed,
    and target CGPA; add this semester's courses and expected grades. StudyArena calculates
    the average grade points you need, projects your CGPA, tells you honestly whether the
    target is realistic, tight, or impossible this semester, and ranks courses by CGPA impact.
-2. **Study Accountability Rooms** — create or join a room by code, set tonight's goal
+2. **Study Accountability Rooms**: create or join a room by code, set tonight's goal
    (auto-suggested from your highest-impact course), run a focus timer, check in,
    and build a streak on the room leaderboard.
 
-> Don't just calculate your CGPA. Plan it — then lock in with your people.
+> Don't just calculate your CGPA. Plan it, then lock in with your people.
 
-Built by **Cipher** — Web3 creator, community builder, and Physiology student.
+Built by **Cipher**, a Web3 creator, community builder, and Physiology student.
 
 ## Features
 
@@ -32,8 +32,8 @@ Built by **Cipher** — Web3 creator, community builder, and Physiology student.
   - Tonight's goal with a one-tap suggestion from your planner's top-priority course
   - Focus timer with 25 / 50 / 90-minute presets and custom minutes
   - Check-ins with notes, a day streak, total focused minutes, and a leaderboard
-- **Persistence** — planner, room, goal, and check-ins are saved in `localStorage`
-- **Accessible & responsive** — labelled controls, visible focus states, mobile-first layout,
+- **Persistence**: planner, room, goal, and check-ins are saved in `localStorage`
+- **Accessible & responsive**: labelled controls, visible focus states, mobile-first layout,
   premium dark design in the CIPHER HQ style
 
 ## Honest scope note
@@ -42,7 +42,7 @@ This hackathon version runs **entirely in your browser**. Study rooms are a loca
 members marked “demo” are simulated, and there is no realtime multi-user sync yet.
 The next milestone is a realtime backend (Firebase or Supabase) for live rooms,
 presence, and shared leaderboards. No statistics or testimonials are claimed anywhere
-in the product — the sample courses are editable examples.
+in the product, the sample courses are editable examples.
 
 ## Run locally
 
