@@ -196,6 +196,15 @@ function earnedMinutesForDuration(durationSec) {
   return Math.max(0, Math.round((Number(durationSec) || 0) / 60));
 }
 
+// Earned minutes only ever grow. Merging local and server values with max
+// means a stale snapshot or presence write can never revert credited minutes.
+function mergeMinutes(localMinutes, serverMinutes) {
+  return Math.max(
+    Math.max(0, Number(localMinutes) || 0),
+    Math.max(0, Number(serverMinutes) || 0)
+  );
+}
+
 function nextTimerVersion(lastSeenVersion, nowMs) {
   const floor = Math.max(0, Number(lastSeenVersion) || 0);
   const clock = Math.max(0, Number(nowMs) || Date.now()) * 1000;
@@ -735,11 +744,13 @@ if (typeof document !== "undefined") {
 
   function updatePresence() {
     if (!live.enabled || !live.memberRef) return Promise.resolve();
+    // Never write minutes here: a stale local value would clobber minutes
+    // credited by the finish transaction. Minutes are written only by that
+    // transaction (and initialised once for a brand new member).
     return live.memberRef.update({
       name: displayName(),
       state: myPresenceLabel(),
       online: true,
-      minutes: live.myMinutes,
       lastSeen: Date.now()
     }).catch(() => { /* presence is best effort */ });
   }
@@ -803,12 +814,13 @@ if (typeof document !== "undefined") {
       const snapshot = result && result.snapshot;
       const member = snapshot && snapshot.val();
       if (member && member.creditedSessions && member.creditedSessions[sessionId]) {
-        live.myMinutes = Math.max(0, Number(member.minutes) || 0);
+        live.myMinutes = mergeMinutes(live.myMinutes, member.minutes);
         if (!state.creditedSessionIds.includes(sessionId)) {
           state.creditedSessionIds.push(sessionId);
           state.completedMinutes += minutes;
-          saveState();
         }
+        state.completedMinutes = mergeMinutes(state.completedMinutes, live.myMinutes);
+        saveState();
         els.timerState.textContent = "Session complete. You earned " + minutes + " focus minutes. Check in and bank that streak.";
       }
     } catch (err) {
@@ -1078,13 +1090,16 @@ if (typeof document !== "undefined") {
     const existing = existingMember.exists() ? (existingMember.val() || {}) : {};
     live.myMinutes = Math.max(0, Number(existing.minutes) || 0);
     live.sessionPresence = existing.sessionPresence || null;
-    await live.memberRef.update({
+    // Do not write minutes for an existing member: the snapshot could be
+    // stale relative to a just-committed credit. Initialise only if new.
+    const attachUpdate = {
       name: displayName(),
       state: myPresenceLabel(),
       online: true,
-      minutes: live.myMinutes,
       lastSeen: Date.now()
-    });
+    };
+    if (!existingMember.exists()) attachUpdate.minutes = 0;
+    await live.memberRef.update(attachUpdate);
     registerDisconnect();
 
     state.room = { name: String(roomData.name || "Study Room"), code };
@@ -1130,7 +1145,15 @@ if (typeof document !== "undefined") {
         isYou: id === state.clientId
       }));
       const me = live.members.find((member) => member.isYou);
-      if (me) live.myMinutes = me.minutes;
+      if (me) {
+        // Minutes only grow: a stale snapshot must not revert earned credit.
+        live.myMinutes = mergeMinutes(live.myMinutes, me.minutes);
+        me.minutes = live.myMinutes;
+        if (state.completedMinutes < live.myMinutes) {
+          state.completedMinutes = live.myMinutes;
+          saveState();
+        }
+      }
       renderRoom();
       renderLeaderboard();
       renderCheckins();
@@ -1473,7 +1496,7 @@ if (typeof module !== "undefined" && module.exports) {
     calculatePlan, computeStreak, isFirebaseConfigReady, normalizeDisplayName,
     normalizeRoomCode, timerRemainingFromRemote, sortMembersByMinutes,
     buildInviteUrl, parseInviteRoomCode, presenceLabel, sortMembersByPresence,
-    sessionPresenceMs, isCreditEligible, earnedMinutesForDuration,
+    sessionPresenceMs, isCreditEligible, earnedMinutesForDuration, mergeMinutes,
     nextTimerVersion, shouldApplyRemoteTimer,
     GRADE_POINTS, SAMPLE_COURSES
   };
