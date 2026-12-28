@@ -156,7 +156,7 @@ h1 {
 .avatar-pink { background: #db2777; }
 .avatar-amber { background: #d97706; }
 .avatar-indigo { background: var(--indigo); }
-.demo-tag {
+.tag {
   font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.45);
   padding: 0.08rem 0.45rem; border-radius: 99px;
@@ -239,7 +239,14 @@ h1 {
 .join-row input { text-transform: uppercase; }
 .room-status { font-weight: 600; }
 .room-code { color: var(--cyan); font-weight: 800; letter-spacing: 0.08em; }
-.member-state { margin-left: auto; color: var(--muted); font-size: 0.88rem; font-weight: 500; }
+.member-state { margin-left: auto; color: var(--muted); font-size: 0.88rem; font-weight: 500; display: inline-flex; align-items: center; gap: 0.4rem; text-align: right; }
+.presence-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; flex: none; background: var(--muted); }
+.presence-focusing .presence-dot { background: var(--green); box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16); }
+.presence-break .presence-dot { background: var(--amber); }
+.presence-offline { opacity: 0.72; }
+.presence-offline .presence-dot { background: #6b6b7d; }
+.member-empty { color: var(--muted); font-weight: 500; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 .timer-presets { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .custom-timer { display: inline-flex; gap: 0.4rem; align-items: center; }
 .custom-timer input { width: 6.5rem; padding: 0.5rem 0.65rem; }

@@ -8,10 +8,11 @@ StudyArena is a hackathon MVP that merges two ideas into one student-success loo
    and target CGPA; add this semester's courses and expected grades. StudyArena calculates
    the average grade points you need, projects your CGPA, tells you honestly whether the
    target is realistic, tight, or impossible this semester, and ranks courses by CGPA impact.
-2. **Study Accountability Rooms**: create or join a live room by code, set tonight's
-   goal (auto-suggested from your highest-impact course), run a shared focus timer,
-   check in, and build a streak on the room leaderboard. Friends join from their own
-   devices and see members, goal, timer, and check-ins update in real time.
+2. **Study Accountability Rooms**: create a live room, copy the invite link, and
+   friends join in one tap from WhatsApp or any chat. Set tonight's goal
+   (auto-suggested from your highest-impact course), run one shared focus timer,
+   check in, and build a streak on the room leaderboard. Members, presence, goal,
+   timer, and check-ins update in real time.
 
 > Don't just calculate your CGPA. Plan it, then lock in with your people.
 
@@ -29,20 +30,35 @@ Built by **Cipher**, a Web3 creator, community builder, and Physiology student.
   - Study priority ranking so revision time goes where it matters
   - What-if simulation: change any expected grade and everything updates instantly
 - **Live study rooms (Firebase Realtime Database)**
-  - Create a room (generates a 6-character shareable code) or join with a code.
-    Joining validates that the room really exists, a wrong code shows an error.
-  - Display name saved in your browser, live presence for every member
-    (in the room, locked in, or checked in), removed automatically on disconnect
+  - Create a room (generates a 6-character code) and tap **Copy invite link**
+    to share a link like `https://yungcrypt00.github.io/StudyArena/?room=CODE`.
+    Opening the link prefills the code, auto-joins if your display name is
+    saved, or asks for your name first. Joining by typing a code still works,
+    and joining validates that the room really exists.
+  - Display name saved in your browser. Live presence next to every name:
+    **focusing** while the shared timer runs, **on break** while present with
+    the timer paused or finished, and **offline** with a last-seen time after
+    disconnecting or leaving. Members are sorted focusing, then on break,
+    then offline.
   - Shared tonight's goal with a one-tap suggestion from your planner's
     top-priority course, synced to everyone as you type
-  - Shared focus timer with 25 / 50 / 90-minute presets and custom minutes.
-    Start, pause, reset, and presets sync to all members.
-  - Room check-ins feed from everyone, a leaderboard from real checked-in
-    minutes, plus your personal streak and totals
-  - Leave room button removes your presence
-- **Local demo fallback**: if Firebase is not configured yet, or the Firebase
-  scripts fail to load, the site keeps working exactly as a local demo with
-  clearly labelled demo members. The planner is unaffected either way.
+  - One shared focus timer with 25 / 50 / 90-minute presets and custom
+    minutes. One person's Start, pause, reset, or preset applies to everyone,
+    and late joiners see the correct remaining time.
+  - **Honest leaderboard**: minutes are earned only when a shared timer
+    actually finishes. To earn a session's minutes you must be present in
+    the room for at least half of the session's running time and still be
+    present at the finish. Joining near the end, leaving early, checking in
+    mid-session, or resetting the timer earns nothing. Each finished session
+    is credited exactly once per member, so reloading cannot double-count.
+    Check-ins record your note and goal and keep your streak, they do not
+    add minutes by themselves.
+  - Room check-ins feed from everyone, plus your personal streak and earned
+    focus minutes
+  - Leave room marks you offline. Your earned minutes stay on the leaderboard.
+- **Graceful offline state**: if Firebase is unreachable or not configured,
+  room creation and joining pause with a clear unavailable message. The
+  planner is unaffected either way.
 - **Persistence**: planner, display name, goal, and personal check-ins are saved
   in `localStorage`
 - **Accessible & responsive**: labelled controls, visible focus states, mobile-first layout,
@@ -51,9 +67,9 @@ Built by **Cipher**, a Web3 creator, community builder, and Physiology student.
 ## Honest scope note
 
 The CGPA planner runs entirely in your browser. Study rooms are live and
-multi-user once Firebase is configured (steps below). Before that setup, rooms
-run in local demo mode: members marked "demo" are simulated and nothing syncs
-between devices. No statistics or testimonials are claimed anywhere in the
+multi-user through Firebase (setup steps below for your own copy). If Firebase
+is unreachable, rooms pause with an unavailable message instead of pretending
+anyone is there. No statistics or testimonials are claimed anywhere in the
 product, the sample courses are editable examples.
 
 ## Turn on live rooms: Firebase setup
@@ -74,7 +90,7 @@ You only do this once. It is free on the Firebase Spark plan.
    the URL shown at the top of the Realtime Database page.
 5. In the left menu, open **Build, Realtime Database**, click
    **Create Database**, pick a location, and start in **locked mode**.
-6. Open the **Rules** tab, replace everything with the hackathon demo rules
+6. Open the **Rules** tab, replace everything with the open hackathon rules
    below, and click **Publish**:
 
    ```json
@@ -89,15 +105,15 @@ You only do this once. It is free on the Firebase Spark plan.
    ```
 
    **Warning:** these rules let anyone who knows a room code read and write
-   room data. That is fine for a hackathon demo with no sensitive data, but
+   room data. That is fine for a hackathon with no sensitive data, but
    tighten them after the hackathon, for example with Firebase Authentication
    and per-user rules, before promoting StudyArena publicly.
 7. Commit and push `firebase-config.js` (and any other changed files) to
    GitHub, wait a minute for GitHub Pages to redeploy, then hard refresh the
    site (close the tab and reopen it, or add `?v=2` to the URL).
-8. Test it: create a room on your phone, then open the site on another device
-   or browser, enter a different display name, and join with the code. You
-   should see both members, and the goal, timer, and check-ins should sync.
+8. Test it: create a room on your phone, tap **Copy invite link**, and open
+   the link on another device or browser. You should see both members with
+   live presence, and the goal, timer, and check-ins should sync.
 
 Security note: the Firebase web config in `firebase-config.js` is public by
 design and safe to commit. It identifies your project, it is not a password
@@ -146,7 +162,7 @@ studyarena-site/
 ├── index.html          # Page structure: hero, planner, room, how-it-works, features
 ├── styles.css          # Premium dark theme, responsive layout, focus states
 ├── firebase-config.js  # Your Firebase Web config (placeholder until setup)
-├── app.js              # CGPA math, planner UI, live/demo rooms, timer, check-ins
+├── app.js              # CGPA math, planner UI, live rooms, shared timer, check-ins
 ├── README.md           # This file
 └── .gitignore
 ```
@@ -169,7 +185,7 @@ node -e "const {calculatePlan}=require('./app.js'); console.log(calculatePlan({c
 
 ## Roadmap
 
-- [x] Realtime rooms with Firebase (live presence, shared goal/timer, shared leaderboard)
+- [x] Realtime rooms with Firebase (invite links, live presence, shared timer, honest leaderboard)
 - [ ] Tighten database rules with Firebase Authentication after the hackathon
 - [ ] Accounts and cross-device sync
 - [ ] Exam-season challenges and badges

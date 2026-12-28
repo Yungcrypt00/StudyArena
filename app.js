@@ -2,9 +2,9 @@
 
 /* ============================================================
    StudyArena, plain JavaScript, no build step.
-   Planner + study rooms. Live rooms use Firebase Realtime Database when
-   firebase-config.js is filled in. Otherwise rooms run in local demo mode.
-   Planner and personal check-ins are persisted in localStorage.
+   Planner + live study rooms on Firebase Realtime Database.
+   If Firebase is unavailable, room controls pause gracefully and the
+   planner keeps working. Planner and personal records persist locally.
    ============================================================ */
 
 const GRADE_POINTS = { A: 5, B: 4, C: 3, D: 2, E: 1, F: 0 };
@@ -16,12 +16,6 @@ const SAMPLE_COURSES = [
   { name: "Renal Physiology", units: 3, grade: 4 },
   { name: "Biostatistics", units: 2, grade: 3 },
   { name: "General Studies", units: 2, grade: 5 }
-];
-
-const DEMO_MEMBERS = [
-  { name: "Ada", demo: true, minutes: 186, state: "focused" },
-  { name: "Tunde", demo: true, minutes: 152, state: "focused" },
-  { name: "Mariam", demo: true, minutes: 121, state: "checked in" }
 ];
 
 /* ---------- Pure CGPA math (also testable in Node) ---------- */
@@ -148,6 +142,60 @@ function sortMembersByMinutes(members) {
   );
 }
 
+function buildInviteUrl(origin, pathname, code) {
+  const cleanCode = normalizeRoomCode(code);
+  const base = String(origin || "") + String(pathname || "/");
+  return base + "?room=" + encodeURIComponent(cleanCode);
+}
+
+function parseInviteRoomCode(search) {
+  try {
+    const params = new URLSearchParams(String(search || ""));
+    return normalizeRoomCode(params.get("room") || "");
+  } catch (err) {
+    return "";
+  }
+}
+
+function presenceLabel(member, timerRunning) {
+  if (!member || member.online === false || member.state === "offline") return "offline";
+  if (timerRunning) return "focusing";
+  return "on break";
+}
+
+function presenceRank(label) {
+  if (label === "focusing") return 0;
+  if (label === "on break") return 1;
+  return 2;
+}
+
+function sortMembersByPresence(members, timerRunning) {
+  return (members || []).slice().sort((a, b) =>
+    presenceRank(presenceLabel(a, timerRunning)) - presenceRank(presenceLabel(b, timerRunning)) ||
+    String(a.name || "").localeCompare(String(b.name || ""))
+  );
+}
+
+function sessionPresenceMs(presence, sessionId, nowMs) {
+  if (!presence || presence.sessionId !== sessionId) return 0;
+  let total = Math.max(0, Number(presence.presentMs) || 0);
+  const since = Number(presence.presentSince);
+  if (Number.isFinite(since) && since > 0) {
+    total += Math.max(0, (Number(nowMs) || Date.now()) - since);
+  }
+  return total;
+}
+
+function isCreditEligible(input) {
+  const durationMs = Math.max(0, Number(input && input.durationSec) || 0) * 1000;
+  if (durationMs <= 0 || !(input && input.presentAtFinish)) return false;
+  return Math.max(0, Number(input.presentMs) || 0) >= durationMs / 2;
+}
+
+function earnedMinutesForDuration(durationSec) {
+  return Math.max(0, Math.round((Number(durationSec) || 0) / 60));
+}
+
 /* ---------- Browser app ---------- */
 
 if (typeof document !== "undefined") {
@@ -164,7 +212,9 @@ if (typeof document !== "undefined") {
     displayName: "",
     clientId: "",
     goal: "",
-    checkins: [] // { dateKey, note, goal, minutes, at }
+    checkins: [], // { dateKey, note, goal, at }
+    completedMinutes: 0,
+    creditedSessionIds: []
   };
 
   let state = loadState();
@@ -181,7 +231,9 @@ if (typeof document !== "undefined") {
         displayName: typeof parsed.displayName === "string" ? parsed.displayName : "",
         clientId: typeof parsed.clientId === "string" ? parsed.clientId : "",
         goal: parsed.goal || "",
-        checkins: Array.isArray(parsed.checkins) ? parsed.checkins : []
+        checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
+        completedMinutes: Math.max(0, Number(parsed.completedMinutes) || 0),
+        creditedSessionIds: Array.isArray(parsed.creditedSessionIds) ? parsed.creditedSessionIds : []
       };
     } catch (err) {
       return structuredClone(defaultState);
@@ -224,6 +276,8 @@ if (typeof document !== "undefined") {
     footerRoomNote: $("footerRoomNote"),
     roomName: $("roomName"),
     createRoomBtn: $("createRoomBtn"),
+    copyInviteBtn: $("copyInviteBtn"),
+    inviteStatus: $("inviteStatus"),
     leaveRoomBtn: $("leaveRoomBtn"),
     joinCode: $("joinCode"),
     joinRoomBtn: $("joinRoomBtn"),
@@ -435,15 +489,27 @@ if (typeof document !== "undefined") {
     renderResults();
   });
 
-  /* ----- Room: live Firebase mode with local demo fallback ----- */
+  /* ----- Live rooms (Firebase), shared timer, presence, honest credit ----- */
 
   if (!state.clientId) {
     state.clientId = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     saveState();
   }
 
+  const timer = {
+    durationSec: 50 * 60,
+    remainingSec: 50 * 60,
+    running: false,
+    intervalId: null,
+    lastTick: null,
+    endsAt: null,
+    sessionId: null,
+    startedAt: null
+  };
+
   const live = {
     enabled: false,
+    connected: null, // null unknown, true online, false offline
     db: null,
     code: null,
     roomRef: null,
@@ -453,7 +519,8 @@ if (typeof document !== "undefined") {
     members: [],
     checkins: [],
     myMinutes: 0,
-    presenceState: "in the room",
+    sessionPresence: null,
+    handledFinishSessions: new Set(),
     goalDebounceId: null,
     lastSentGoal: null,
     busy: false
@@ -470,6 +537,17 @@ if (typeof document !== "undefined") {
         : window.firebase.initializeApp(config);
       live.db = window.firebase.database(app);
       live.enabled = true;
+      live.db.ref(".info/connected").on("value", (snapshot) => {
+        const wasConnected = live.connected;
+        live.connected = snapshot.val() === true;
+        if (live.connected && wasConnected === false && live.code && live.memberRef) {
+          registerDisconnect();
+          updatePresence();
+          if (timer.running && timer.sessionId) openSessionPresence(timer.sessionId);
+        }
+        renderModeCopy();
+        if (!live.code && document.activeElement !== els.displayName) renderRoom();
+      });
     } catch (err) {
       live.enabled = false;
       live.db = null;
@@ -489,6 +567,10 @@ if (typeof document !== "undefined") {
     return code;
   }
 
+  function makeSessionId() {
+    return "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
   function avatarClass(name) {
     const classes = ["avatar-purple", "avatar-cyan", "avatar-pink", "avatar-amber", "avatar-indigo"];
     let sum = 0;
@@ -496,77 +578,89 @@ if (typeof document !== "undefined") {
     return classes[sum % classes.length];
   }
 
+  function myPresenceLabel() {
+    return timer.running ? "focusing" : "on break";
+  }
+
   function renderModeCopy() {
     if (live.enabled) {
       els.heroLiveLabel.textContent = "Live rooms are on";
-      els.heroRoomNote.textContent = "Preview only. Create a room below and share the code, friends join live from their own devices.";
-      els.roomModeNote.textContent = "Live rooms are on. Create a room or join with a code, set tonight's goal, run the shared focus timer, and check in when you're done. Members, goal, timer, and check-ins sync in real time.";
-      els.leaderboardNote.textContent = "Focused minutes checked in by real members of this room.";
-      els.recentCheckinsHeading.textContent = live.code ? "Room check-ins" : "Recent check-ins";
+      els.heroRoomNote.textContent = "Create a room below, copy the invite link, and your people join from their own devices.";
+      els.roomModeNote.textContent = "Live rooms are on. Create a room or join with an invite link, set tonight's goal, run the shared focus timer, and check in when you're done. Members, goal, timer, and check-ins sync in real time.";
       els.honestScopeText.textContent = "Live rooms run on Firebase Realtime Database. Your planner and personal streak stay saved in your browser.";
       els.footerRoomNote.textContent = "Built by Cipher · Hackathon MVP · Live rooms powered by Firebase.";
     } else {
-      els.heroLiveLabel.textContent = "Demo room preview";
-      els.heroRoomNote.textContent = "Room members shown here are a local demo. Live rooms need Firebase setup, see the README.";
-      els.roomModeNote.textContent = "Create a room or join with a code, set tonight's goal, run the focus timer, and check in when you're done. Live rooms need Firebase setup, so this page is currently in local demo mode: room members marked demo are simulated.";
-      els.leaderboardNote.textContent = "Focused minutes. Demo members are simulated in local demo mode.";
-      els.recentCheckinsHeading.textContent = "Recent check-ins";
-      els.honestScopeText.textContent = "Live rooms run on Firebase Realtime Database when configured. Without Firebase setup, rooms stay in local demo mode on your device.";
-      els.footerRoomNote.textContent = "Built by Cipher · Hackathon MVP · Live rooms need Firebase setup.";
+      els.heroLiveLabel.textContent = "Live rooms unavailable";
+      els.heroRoomNote.textContent = "Live rooms are unavailable right now. Your CGPA planner still works, check your connection and refresh to try the room again.";
+      els.roomModeNote.textContent = "Live rooms are unavailable right now, so room creation and joining are paused. Your CGPA planner still works. Check your connection and refresh to try again.";
+      els.honestScopeText.textContent = "Live rooms run on Firebase Realtime Database. If the connection is unavailable, rooms pause and your planner keeps working in your browser.";
+      els.footerRoomNote.textContent = "Built by Cipher · Hackathon MVP · Live rooms powered by Firebase.";
     }
+    els.leaderboardNote.textContent = "Minutes are earned only when a shared timer finishes. Be present for at least half the session and at the finish to earn them.";
+    els.recentCheckinsHeading.textContent = live.code ? "Room check-ins" : "Recent check-ins";
     els.leaveRoomBtn.hidden = !(live.enabled && live.code);
+    els.copyInviteBtn.hidden = !(live.enabled && live.code);
+    els.createRoomBtn.disabled = !live.enabled || live.busy;
+    els.joinRoomBtn.disabled = !live.enabled || live.busy;
+  }
+
+  function lastSeenText(member) {
+    const at = Number(member.lastSeen);
+    if (!Number.isFinite(at) || at <= 0) return "offline";
+    const when = new Date(at);
+    return "offline · last seen " + when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   }
 
   function memberListItem(member) {
     const li = document.createElement("li");
     const name = normalizeDisplayName(member.name);
+    const label = presenceLabel(member, timer.running);
+    const stateText = label === "offline" ? lastSeenText(member) : label;
+    li.className = "presence-" + (label === "on break" ? "break" : label);
     li.innerHTML =
       '<span class="avatar ' + avatarClass(name) + '" aria-hidden="true">' +
         escapeHtml(name.charAt(0).toUpperCase()) + "</span>" +
       "<span>" + escapeHtml(name) + "</span>" +
-      (member.demo ? '<span class="demo-tag">demo</span>' : "") +
-      (member.isYou ? '<span class="demo-tag you-tag">you</span>' : "") +
-      '<span class="member-state">' + escapeHtml(member.state || "in the room") + "</span>";
+      (member.isYou ? '<span class="tag you-tag">you</span>' : "") +
+      '<span class="member-state"><span class="presence-dot" aria-hidden="true"></span>' +
+        escapeHtml(stateText) + "</span>";
     return li;
   }
 
   function renderRoom() {
     renderModeCopy();
-    let members;
-    if (live.enabled) {
-      if (live.code && state.room) {
-        els.roomStatus.innerHTML =
-          "You're live in <strong>" + escapeHtml(state.room.name) + "</strong> · code " +
-          '<span class="room-code">' + escapeHtml(live.code) + "</span>" +
-          ", share the code with your people so they can join from their own devices.";
-        members = live.members.length
-          ? live.members
-          : [{ name: displayName(), isYou: true, state: live.presenceState, minutes: live.myMinutes }];
-      } else {
-        els.roomStatus.textContent = "Live rooms are on. Create a room or join with a code from a friend.";
-        members = [{ name: displayName(), isYou: true, state: "in the room", minutes: 0 }];
-      }
-    } else if (state.room) {
-      els.roomStatus.innerHTML =
-        "You're in <strong>" + escapeHtml(state.room.name) + "</strong> · code " +
-        '<span class="room-code">' + escapeHtml(state.room.code) + "</span>" +
-        ", share the code with your people. (Local demo: members below marked demo are simulated. Live rooms need Firebase setup.)";
-      members = [
-        { name: displayName(), isYou: true, state: timer.running ? "locked in" : "in the room" },
-        ...DEMO_MEMBERS
-      ];
-    } else {
-      els.roomStatus.textContent = "No room yet. Create one or join with a code. (Local demo mode: live rooms need Firebase setup.)";
-      members = [{ name: displayName(), isYou: true, state: "in the room" }];
-    }
     els.memberList.innerHTML = "";
-    members.forEach((member) => els.memberList.appendChild(memberListItem(member)));
+    if (!live.enabled) {
+      els.roomStatus.textContent = "Live rooms are unavailable right now. Check your connection and refresh, your planner still works.";
+      const li = document.createElement("li");
+      li.className = "member-empty";
+      li.textContent = "Members will appear here once live rooms reconnect.";
+      els.memberList.appendChild(li);
+      return;
+    }
+    if (live.code && state.room) {
+      els.roomStatus.innerHTML =
+        "You're live in <strong>" + escapeHtml(state.room.name) + "</strong> · code " +
+        '<span class="room-code">' + escapeHtml(live.code) + "</span>" +
+        ". Copy the invite link and share it on WhatsApp so your people join in one tap.";
+      const members = live.members.length
+        ? sortMembersByPresence(live.members, timer.running)
+        : [{ name: displayName(), isYou: true, online: true, state: myPresenceLabel(), minutes: live.myMinutes }];
+      members.forEach((member) => els.memberList.appendChild(memberListItem(member)));
+    } else {
+      els.roomStatus.textContent = live.connected === false
+        ? "Connecting to live rooms..."
+        : "Live rooms are on. Create a room or join with an invite link from a friend.";
+      const li = document.createElement("li");
+      li.className = "member-empty";
+      li.textContent = "No members yet. Create or join a room to see who is focusing.";
+      els.memberList.appendChild(li);
+    }
   }
 
   function setRoomBusy(busy) {
     live.busy = busy;
-    els.createRoomBtn.disabled = busy;
-    els.joinRoomBtn.disabled = busy;
+    renderModeCopy();
   }
 
   function detachLiveRoom() {
@@ -582,18 +676,304 @@ if (typeof document !== "undefined") {
     live.code = null;
     live.members = [];
     live.checkins = [];
+    live.sessionPresence = null;
   }
 
-  function updatePresence(nextState) {
-    if (nextState) live.presenceState = nextState;
+  function serverTimestamp() {
+    return window.firebase.database.ServerValue.TIMESTAMP;
+  }
+
+  function registerDisconnect() {
+    if (!live.memberRef) return;
+    live.memberRef.onDisconnect().update({
+      state: "offline",
+      online: false,
+      lastSeen: serverTimestamp(),
+      "sessionPresence/presentSince": null
+    });
+  }
+
+  function updatePresence() {
     if (!live.enabled || !live.memberRef) return Promise.resolve();
     return live.memberRef.update({
       name: displayName(),
-      state: live.presenceState,
+      state: myPresenceLabel(),
+      online: true,
       minutes: live.myMinutes,
       lastSeen: Date.now()
-    }).catch(() => { /* presence is best effort, room listener reports real errors */ });
+    }).catch(() => { /* presence is best effort */ });
   }
+
+  /* ----- Session presence and honest credit ----- */
+
+  function openSessionPresence(sessionId) {
+    if (!live.memberRef || !sessionId) return;
+    if (live.sessionPresence && live.sessionPresence.sessionId === sessionId &&
+        live.sessionPresence.presentSince) return;
+    const base = live.sessionPresence && live.sessionPresence.sessionId === sessionId
+      ? Math.max(0, Number(live.sessionPresence.presentMs) || 0)
+      : 0;
+    live.sessionPresence = { sessionId, presentMs: base, presentSince: Date.now() };
+    live.memberRef.child("sessionPresence").set(live.sessionPresence).catch(() => {});
+  }
+
+  function closeSessionPresence(nowMs) {
+    if (!live.sessionPresence || !live.sessionPresence.presentSince) return;
+    const now = Number(nowMs) || Date.now();
+    live.sessionPresence = {
+      sessionId: live.sessionPresence.sessionId,
+      presentMs: sessionPresenceMs(live.sessionPresence, live.sessionPresence.sessionId, now),
+      presentSince: null
+    };
+    if (live.memberRef) {
+      live.memberRef.child("sessionPresence").set(live.sessionPresence).catch(() => {});
+    }
+  }
+
+  async function creditFinishedSession(sessionId, durationSec) {
+    if (!sessionId || live.handledFinishSessions.has(sessionId)) return;
+    live.handledFinishSessions.add(sessionId);
+    const finishNow = Date.now();
+    const presentMs = sessionPresenceMs(live.sessionPresence, sessionId, finishNow);
+    closeSessionPresence(finishNow);
+    if (!live.enabled || !live.code || !live.memberRef) return;
+    const eligible = isCreditEligible({ durationSec, presentMs, presentAtFinish: true });
+    const minutes = earnedMinutesForDuration(durationSec);
+    if (!eligible || minutes <= 0) {
+      els.timerState.textContent = "Session complete. Minutes go to members present for at least half the session and at the finish, check in and bank that streak.";
+      updatePresence();
+      return;
+    }
+    try {
+      const result = await live.memberRef.transaction((current) => {
+        if (!current) return; // abort if the member record is gone
+        const credited = current.creditedSessions || {};
+        if (credited[sessionId]) return; // abort, already credited exactly once
+        const storedPresenceMs = sessionPresenceMs(current.sessionPresence, sessionId, finishNow);
+        const bestPresentMs = Math.max(storedPresenceMs, presentMs);
+        if (!isCreditEligible({ durationSec, presentMs: bestPresentMs, presentAtFinish: true })) return;
+        credited[sessionId] = minutes;
+        current.creditedSessions = credited;
+        current.minutes = Math.max(0, Number(current.minutes) || 0) + minutes;
+        current.state = "on break";
+        current.online = true;
+        current.lastSeen = finishNow;
+        return current;
+      });
+      const snapshot = result && result.snapshot;
+      const member = snapshot && snapshot.val();
+      if (member && member.creditedSessions && member.creditedSessions[sessionId]) {
+        live.myMinutes = Math.max(0, Number(member.minutes) || 0);
+        if (!state.creditedSessionIds.includes(sessionId)) {
+          state.creditedSessionIds.push(sessionId);
+          state.completedMinutes += minutes;
+          saveState();
+        }
+        els.timerState.textContent = "Session complete. You earned " + minutes + " focus minutes. Check in and bank that streak.";
+      }
+    } catch (err) {
+      els.timerState.textContent = "Session complete. Your minutes could not sync, check your connection.";
+    }
+    renderCheckins();
+    renderLeaderboard();
+  }
+
+  /* ----- Shared timer ----- */
+
+  function formatTime(totalSec) {
+    const sec = Math.max(0, Math.ceil(totalSec));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
+    const ss = String(s).padStart(2, "0");
+    return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
+  }
+
+  function renderTimer() {
+    els.timerDisplay.textContent = formatTime(timer.remainingSec);
+    els.startPauseBtn.textContent = timer.running
+      ? "Pause"
+      : (timer.remainingSec < timer.durationSec && timer.remainingSec > 0 ? "Resume focus" : "Start focus");
+    presetBtns.forEach((btn) => {
+      btn.setAttribute("aria-pressed",
+        String(Number(btn.dataset.minutes) * 60 === timer.durationSec));
+    });
+  }
+
+  function stopTimerInterval() {
+    timer.running = false;
+    timer.lastTick = null;
+    timer.endsAt = null;
+    if (timer.intervalId) clearInterval(timer.intervalId);
+    timer.intervalId = null;
+  }
+
+  function startTimerInterval() {
+    if (timer.intervalId) clearInterval(timer.intervalId);
+    timer.lastTick = Date.now();
+    timer.intervalId = setInterval(tick, 250);
+  }
+
+  function handleTimerFinished() {
+    const sessionId = timer.sessionId;
+    const durationSec = timer.durationSec;
+    timer.remainingSec = 0;
+    stopTimerInterval();
+    renderTimer();
+    if (live.code && sessionId) {
+      creditFinishedSession(sessionId, durationSec);
+      pushTimerToRoom();
+    } else {
+      els.timerState.textContent = "Session complete. Join a room to earn leaderboard minutes, check in and bank that streak.";
+    }
+    renderRoom();
+  }
+
+  function tick() {
+    const now = Date.now();
+    if (timer.endsAt) {
+      timer.remainingSec = Math.max(0, (timer.endsAt - now) / 1000);
+    } else if (timer.lastTick) {
+      timer.remainingSec -= (now - timer.lastTick) / 1000;
+    }
+    timer.lastTick = now;
+    if (timer.remainingSec <= 0) {
+      handleTimerFinished();
+      return;
+    }
+    renderTimer();
+  }
+
+  function pushTimerToRoom() {
+    if (!live.enabled || !live.roomRef) return;
+    live.roomRef.child("timer").set({
+      durationSec: timer.durationSec,
+      endsAt: timer.running ? Date.now() + Math.round(timer.remainingSec * 1000) : null,
+      remainingSec: Math.round(timer.remainingSec),
+      running: timer.running,
+      sessionId: timer.sessionId || null,
+      startedAt: timer.startedAt || null,
+      updatedBy: state.clientId,
+      updatedAt: Date.now()
+    }).catch(() => {
+      els.timerState.textContent = "Timer is running on this device, but it could not sync to the room.";
+    });
+  }
+
+  function applyRemoteTimer(remoteTimer) {
+    const parsed = timerRemainingFromRemote(remoteTimer, Date.now());
+    if (!parsed) return;
+    const wasRunning = timer.running;
+    const previousSessionId = timer.sessionId;
+    timer.durationSec = parsed.durationSec;
+    timer.sessionId = typeof remoteTimer.sessionId === "string" ? remoteTimer.sessionId : null;
+    timer.startedAt = Number(remoteTimer.startedAt) || null;
+
+    if (parsed.running) {
+      timer.remainingSec = parsed.remainingSec;
+      timer.running = true;
+      timer.endsAt = Number(remoteTimer.endsAt) || (Date.now() + parsed.remainingSec * 1000);
+      startTimerInterval();
+      els.timerState.textContent = state.goal
+        ? "Locked in on: " + state.goal + ". Minutes count when the timer finishes."
+        : "Locked in with your room. Minutes count when the timer finishes.";
+      if (timer.sessionId) openSessionPresence(timer.sessionId);
+      if (!wasRunning) updatePresence();
+    } else {
+      const finished = parsed.remainingSec <= 0 && timer.sessionId;
+      stopTimerInterval();
+      timer.remainingSec = parsed.remainingSec;
+      if (finished && wasRunning && previousSessionId === timer.sessionId) {
+        handleTimerFinished();
+        return;
+      }
+      if (finished) {
+        // Late joiner or reload after the finish: show the finished timer, no credit.
+        live.handledFinishSessions.add(timer.sessionId);
+        els.timerState.textContent = "Session complete. Start a new focus session when you're ready.";
+      } else if (wasRunning) {
+        closeSessionPresence();
+        els.timerState.textContent = parsed.remainingSec > 0 && parsed.remainingSec < parsed.durationSec
+          ? "Paused. Your room is still here when you're ready."
+          : "Ready when you are.";
+        updatePresence();
+      }
+      if (!timer.sessionId) closeSessionPresence();
+    }
+    renderTimer();
+    renderRoom();
+  }
+
+  function setTimerMinutes(minutes) {
+    const mins = clamp(Math.round(minutes) || 50, 1, 600);
+    closeSessionPresence();
+    stopTimerInterval();
+    timer.durationSec = mins * 60;
+    timer.remainingSec = timer.durationSec;
+    timer.sessionId = null;
+    timer.startedAt = null;
+    els.timerState.textContent = mins + "-minute session ready. Set your goal and lock in. Minutes count when the timer finishes.";
+    renderTimer();
+    renderRoom();
+    pushTimerToRoom();
+    updatePresence();
+  }
+
+  presetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => setTimerMinutes(Number(btn.dataset.minutes)));
+  });
+
+  els.customTimerBtn.addEventListener("click", () => {
+    const mins = parseInt(els.customMinutes.value, 10);
+    if (!mins || mins < 1) {
+      els.timerState.textContent = "Enter custom minutes first (1 to 600).";
+      els.customMinutes.focus();
+      return;
+    }
+    setTimerMinutes(mins);
+  });
+
+  els.startPauseBtn.addEventListener("click", () => {
+    if (timer.running) {
+      if (timer.endsAt) timer.remainingSec = Math.max(0, (timer.endsAt - Date.now()) / 1000);
+      closeSessionPresence();
+      stopTimerInterval();
+      els.timerState.textContent = "Paused for everyone. Your room is still here when you're ready.";
+    } else {
+      if (timer.remainingSec <= 0 || !timer.sessionId) {
+        if (timer.remainingSec <= 0) timer.remainingSec = timer.durationSec;
+        timer.sessionId = makeSessionId();
+        timer.startedAt = Date.now();
+      }
+      timer.running = true;
+      timer.endsAt = Date.now() + timer.remainingSec * 1000;
+      startTimerInterval();
+      openSessionPresence(timer.sessionId);
+      els.timerState.textContent = state.goal
+        ? "Locked in on: " + state.goal + ". Minutes count when the timer finishes."
+        : "Locked in. Minutes count when the timer finishes.";
+    }
+    renderTimer();
+    renderRoom();
+    pushTimerToRoom();
+    updatePresence();
+  });
+
+  els.resetTimerBtn.addEventListener("click", () => {
+    closeSessionPresence();
+    stopTimerInterval();
+    timer.remainingSec = timer.durationSec;
+    timer.sessionId = null;
+    timer.startedAt = null;
+    els.timerState.textContent = "Timer reset for everyone. Ready when you are.";
+    renderTimer();
+    renderRoom();
+    pushTimerToRoom();
+    updatePresence();
+  });
+
+  /* ----- Room attach, create, join, leave, invite ----- */
 
   async function attachLiveRoom(code, roomData) {
     detachLiveRoom();
@@ -604,20 +984,21 @@ if (typeof document !== "undefined") {
     live.memberRef = live.membersRef.child(state.clientId);
 
     const existingMember = await live.memberRef.once("value");
-    live.myMinutes = existingMember.exists()
-      ? Math.max(0, Number(existingMember.val().minutes) || 0)
-      : 0;
-    live.presenceState = "in the room";
-    await live.memberRef.set({
+    const existing = existingMember.exists() ? (existingMember.val() || {}) : {};
+    live.myMinutes = Math.max(0, Number(existing.minutes) || 0);
+    live.sessionPresence = existing.sessionPresence || null;
+    await live.memberRef.update({
       name: displayName(),
-      state: live.presenceState,
+      state: myPresenceLabel(),
+      online: true,
       minutes: live.myMinutes,
       lastSeen: Date.now()
     });
-    live.memberRef.onDisconnect().remove();
+    registerDisconnect();
 
     state.room = { name: String(roomData.name || "Study Room"), code };
     els.roomName.value = state.room.name;
+    els.joinCode.value = code;
     saveState();
 
     live.roomRef.on("value", (snapshot) => {
@@ -629,7 +1010,7 @@ if (typeof document !== "undefined") {
         renderRoom();
         renderLeaderboard();
         renderCheckins();
-        els.roomStatus.textContent = "That room no longer exists. Create a new one or join with another code.";
+        els.roomStatus.textContent = "That room no longer exists. Create a new one or join with another invite link.";
         return;
       }
       state.room = { name: String(data.name || "Study Room"), code };
@@ -651,7 +1032,9 @@ if (typeof document !== "undefined") {
       live.members = Object.keys(raw).map((id) => ({
         id,
         name: normalizeDisplayName(raw[id] && raw[id].name),
-        state: String((raw[id] && raw[id].state) || "in the room"),
+        state: String((raw[id] && raw[id].state) || "on break"),
+        online: !(raw[id] && raw[id].online === false),
+        lastSeen: Number(raw[id] && raw[id].lastSeen) || 0,
         minutes: Math.max(0, Number(raw[id] && raw[id].minutes) || 0),
         isYou: id === state.clientId
       }));
@@ -659,6 +1042,7 @@ if (typeof document !== "undefined") {
       if (me) live.myMinutes = me.minutes;
       renderRoom();
       renderLeaderboard();
+      renderCheckins();
     });
 
     live.checkinsRef.limitToLast(20).on("value", (snapshot) => {
@@ -693,13 +1077,16 @@ if (typeof document !== "undefined") {
           endsAt: null,
           remainingSec: Math.round(timer.remainingSec),
           running: false,
+          sessionId: null,
+          startedAt: null,
           updatedBy: state.clientId
         }
       };
       await live.db.ref("rooms/" + code).set(roomData);
       await attachLiveRoom(code, roomData);
+      els.inviteStatus.textContent = "Room ready. Tap Copy invite link to share it on WhatsApp.";
     } catch (err) {
-      els.roomStatus.textContent = "Could not create a live room. Check the Firebase setup and database rules in the README, then try again.";
+      els.roomStatus.textContent = "Could not create a live room. Check your connection and try again.";
     } finally {
       setRoomBusy(false);
     }
@@ -716,15 +1103,14 @@ if (typeof document !== "undefined") {
           state.room = null;
           saveState();
         }
-        els.roomStatus.textContent = "No live room found with code " + code + ". Check the code, or create a room and share yours.";
         renderRoom();
-        els.roomStatus.textContent = "No live room found with code " + code + ". Check the code, or create a room and share yours.";
+        els.roomStatus.textContent = "No live room found with code " + code + ". Check the invite link, or create a room and share yours.";
         return false;
       }
       await attachLiveRoom(code, snapshot.val() || {});
       return true;
     } catch (err) {
-      els.roomStatus.textContent = "Could not join that room. Check your connection and the Firebase setup, then try again.";
+      els.roomStatus.textContent = "Could not join that room. Check your connection and try again.";
       return false;
     } finally {
       setRoomBusy(false);
@@ -740,52 +1126,71 @@ if (typeof document !== "undefined") {
   });
 
   els.createRoomBtn.addEventListener("click", () => {
-    if (live.enabled) {
-      createLiveRoom();
-      return;
-    }
-    const name = els.roomName.value.trim() || "Night Grind";
-    state.room = { name, code: makeRoomCode() };
-    saveState();
-    renderRoom();
-    renderLeaderboard();
+    if (!live.enabled) return;
+    createLiveRoom();
   });
 
   els.joinRoomBtn.addEventListener("click", () => {
     const code = normalizeRoomCode(els.joinCode.value);
     if (!code) {
-      els.roomStatus.textContent = "Enter a room code first, or create a room and share yours.";
+      els.roomStatus.textContent = "Enter a room code first, or create a room and share your invite link.";
       els.joinCode.focus();
       return;
     }
-    if (live.enabled) {
-      joinLiveRoom(code);
-      return;
+    if (!live.enabled) return;
+    joinLiveRoom(code);
+  });
+
+  els.copyInviteBtn.addEventListener("click", async () => {
+    if (!live.code) return;
+    const url = buildInviteUrl(window.location.origin, window.location.pathname, live.code);
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch (err) { copied = false; }
+    if (!copied) {
+      const helper = document.createElement("textarea");
+      helper.value = url;
+      helper.setAttribute("readonly", "");
+      helper.style.position = "fixed";
+      helper.style.opacity = "0";
+      document.body.appendChild(helper);
+      helper.select();
+      try { copied = document.execCommand("copy"); } catch (err) { copied = false; }
+      helper.remove();
     }
-    state.room = { name: els.roomName.value.trim() || "Study Room", code };
-    saveState();
-    renderRoom();
-    renderLeaderboard();
+    if (copied) {
+      els.inviteStatus.textContent = "Invite link copied. Paste it on WhatsApp and your people join in one tap.";
+    } else {
+      els.inviteStatus.textContent = "Copy this invite link: " + url;
+      window.prompt("Copy your StudyArena invite link", url);
+    }
   });
 
   els.leaveRoomBtn.addEventListener("click", async () => {
     if (!live.enabled || !live.code) return;
     const memberRef = live.memberRef;
+    closeSessionPresence();
     detachLiveRoom();
     state.room = null;
     saveState();
-    stopTimer();
+    stopTimerInterval();
     timer.remainingSec = timer.durationSec;
+    timer.sessionId = null;
     renderTimer();
     renderRoom();
     renderLeaderboard();
     renderCheckins();
-    els.roomStatus.textContent = "You left the room. Create a new one or join with a code whenever you're ready.";
+    els.inviteStatus.textContent = "";
+    els.roomStatus.textContent = "You left the room. Create a new one or join with an invite link whenever you're ready.";
     if (memberRef) {
       try {
         await memberRef.onDisconnect().cancel();
-        await memberRef.remove();
-      } catch (err) { /* onDisconnect cleanup still covers a dropped connection */ }
+        await memberRef.update({ state: "offline", online: false, lastSeen: Date.now() });
+      } catch (err) { /* disconnect handler still marks you offline */ }
     }
   });
 
@@ -823,169 +1228,6 @@ if (typeof document !== "undefined") {
     els.goalSuggestion.textContent = "Suggested from your planner: start with " + top.name + ".";
   });
 
-  /* ----- Timer (shared in live mode, local in demo mode) ----- */
-
-  const timer = {
-    durationSec: 50 * 60,
-    remainingSec: 50 * 60,
-    running: false,
-    intervalId: null,
-    lastTick: null,
-    endsAt: null
-  };
-
-  function formatTime(totalSec) {
-    const sec = Math.max(0, Math.ceil(totalSec));
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    const s = sec % 60;
-    const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
-    const ss = String(s).padStart(2, "0");
-    return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
-  }
-
-  function renderTimer() {
-    els.timerDisplay.textContent = formatTime(timer.remainingSec);
-    els.startPauseBtn.textContent = timer.running
-      ? "Pause"
-      : (timer.remainingSec < timer.durationSec && timer.remainingSec > 0 ? "Resume focus" : "Start focus");
-    presetBtns.forEach((btn) => {
-      btn.setAttribute("aria-pressed",
-        String(Number(btn.dataset.minutes) * 60 === timer.durationSec));
-    });
-  }
-
-  function stopTimer() {
-    timer.running = false;
-    timer.lastTick = null;
-    timer.endsAt = null;
-    if (timer.intervalId) clearInterval(timer.intervalId);
-    timer.intervalId = null;
-  }
-
-  function startTimerInterval() {
-    if (timer.intervalId) clearInterval(timer.intervalId);
-    timer.lastTick = Date.now();
-    timer.intervalId = setInterval(tick, 250);
-  }
-
-  function tick() {
-    const now = Date.now();
-    if (timer.endsAt) {
-      timer.remainingSec = Math.max(0, (timer.endsAt - now) / 1000);
-    } else if (timer.lastTick) {
-      timer.remainingSec -= (now - timer.lastTick) / 1000;
-    }
-    timer.lastTick = now;
-    if (timer.remainingSec <= 0) {
-      timer.remainingSec = 0;
-      stopTimer();
-      els.timerState.textContent = "Session complete. Check in and bank that streak.";
-      updatePresence("in the room");
-      renderRoom();
-    }
-    renderTimer();
-  }
-
-  function pushTimerToRoom() {
-    if (!live.enabled || !live.roomRef) return;
-    live.roomRef.child("timer").set({
-      durationSec: timer.durationSec,
-      endsAt: timer.running ? Date.now() + Math.round(timer.remainingSec * 1000) : null,
-      remainingSec: Math.round(timer.remainingSec),
-      running: timer.running,
-      updatedBy: state.clientId,
-      updatedAt: Date.now()
-    }).catch(() => {
-      els.timerState.textContent = "Timer is running on this device, but it could not sync to the room.";
-    });
-  }
-
-  function applyRemoteTimer(remoteTimer) {
-    const parsed = timerRemainingFromRemote(remoteTimer, Date.now());
-    if (!parsed) return;
-    const wasRunning = timer.running;
-    timer.durationSec = parsed.durationSec;
-    timer.remainingSec = parsed.remainingSec;
-    if (parsed.running) {
-      timer.running = true;
-      timer.endsAt = Number(remoteTimer.endsAt) || (Date.now() + parsed.remainingSec * 1000);
-      startTimerInterval();
-      els.timerState.textContent = state.goal
-        ? "Locked in on: " + state.goal
-        : "Locked in with your room. Set a goal above so the session has a target.";
-      if (!wasRunning) updatePresence("locked in");
-    } else {
-      stopTimer();
-      timer.remainingSec = parsed.remainingSec;
-      if (wasRunning) {
-        els.timerState.textContent = parsed.remainingSec > 0 && parsed.remainingSec < parsed.durationSec
-          ? "Paused. Your room is still here when you're ready."
-          : "Ready when you are.";
-        updatePresence("in the room");
-      }
-    }
-    renderTimer();
-    renderRoom();
-  }
-
-  function setTimerMinutes(minutes) {
-    const mins = clamp(Math.round(minutes) || 50, 1, 600);
-    stopTimer();
-    timer.durationSec = mins * 60;
-    timer.remainingSec = timer.durationSec;
-    els.timerState.textContent = mins + "-minute session ready. Set your goal and lock in.";
-    renderTimer();
-    renderRoom();
-    pushTimerToRoom();
-    updatePresence("in the room");
-  }
-
-  presetBtns.forEach((btn) => {
-    btn.addEventListener("click", () => setTimerMinutes(Number(btn.dataset.minutes)));
-  });
-
-  els.customTimerBtn.addEventListener("click", () => {
-    const mins = parseInt(els.customMinutes.value, 10);
-    if (!mins || mins < 1) {
-      els.timerState.textContent = "Enter custom minutes first (1 to 600).";
-      els.customMinutes.focus();
-      return;
-    }
-    setTimerMinutes(mins);
-  });
-
-  els.startPauseBtn.addEventListener("click", () => {
-    if (timer.running) {
-      if (timer.endsAt) timer.remainingSec = Math.max(0, (timer.endsAt - Date.now()) / 1000);
-      stopTimer();
-      els.timerState.textContent = "Paused. Your room is still here when you're ready.";
-      updatePresence("in the room");
-    } else {
-      if (timer.remainingSec <= 0) timer.remainingSec = timer.durationSec;
-      timer.running = true;
-      timer.endsAt = Date.now() + timer.remainingSec * 1000;
-      startTimerInterval();
-      els.timerState.textContent = state.goal
-        ? "Locked in on: " + state.goal
-        : "Locked in. Set a goal above so the session has a target.";
-      updatePresence("locked in");
-    }
-    renderTimer();
-    renderRoom();
-    pushTimerToRoom();
-  });
-
-  els.resetTimerBtn.addEventListener("click", () => {
-    stopTimer();
-    timer.remainingSec = timer.durationSec;
-    els.timerState.textContent = "Timer reset. Ready when you are.";
-    renderTimer();
-    renderRoom();
-    pushTimerToRoom();
-    updatePresence("in the room");
-  });
-
   /* ----- Check-ins, streak, leaderboard ----- */
 
   function todayKey() {
@@ -995,7 +1237,7 @@ if (typeof document !== "undefined") {
   }
 
   function userFocusMinutes() {
-    return state.checkins.reduce((sum, c) => sum + (Number(c.minutes) || 0), 0);
+    return live.code ? live.myMinutes : state.completedMinutes;
   }
 
   function checkinListItem(checkin, showName) {
@@ -1011,7 +1253,6 @@ if (typeof document !== "undefined") {
       "<strong>" + escapeHtml(title) + "</strong>" +
       '<span class="checkin-meta">' +
         escapeHtml(dateText) +
-        " · " + (Math.max(0, Number(checkin.minutes) || 0)) + " focused min" +
         (checkin.goal ? " · " + escapeHtml(checkin.goal) : "") +
       "</span>";
     return li;
@@ -1040,79 +1281,62 @@ if (typeof document !== "undefined") {
   }
 
   function renderLeaderboard() {
-    let entries;
-    if (live.enabled) {
-      entries = live.code && live.members.length
-        ? sortMembersByMinutes(live.members)
-        : [{ name: displayName(), isYou: true, minutes: userFocusMinutes() }];
-    } else {
-      entries = sortMembersByMinutes([
-        { name: displayName(), isYou: true, minutes: userFocusMinutes() },
-        ...(state.room ? DEMO_MEMBERS : [])
-      ]);
-    }
     els.leaderboardList.innerHTML = "";
-    entries.forEach((entry) => {
+    if (!live.enabled || !live.code || !live.members.length) {
+      const li = document.createElement("li");
+      li.className = "member-empty";
+      li.textContent = live.enabled
+        ? "Join a room to see the leaderboard. Minutes are earned when a shared timer finishes."
+        : "Leaderboard unavailable while live rooms are offline.";
+      els.leaderboardList.appendChild(li);
+      return;
+    }
+    sortMembersByMinutes(live.members).forEach((entry) => {
       const li = document.createElement("li");
       if (entry.isYou) li.className = "is-you";
+      const label = presenceLabel(entry, timer.running);
       li.innerHTML =
         "<span>" + escapeHtml(normalizeDisplayName(entry.name)) + "</span>" +
-        (entry.demo ? '<span class="demo-tag">demo</span>' : "") +
-        (entry.isYou ? '<span class="demo-tag you-tag">you</span>' : "") +
+        (entry.isYou ? '<span class="tag you-tag">you</span>' : "") +
+        '<span class="tag">' + escapeHtml(label) + "</span>" +
         '<span class="board-minutes">' + (Math.max(0, Number(entry.minutes) || 0)) + " min</span>";
       els.leaderboardList.appendChild(li);
     });
   }
 
   els.checkinBtn.addEventListener("click", async () => {
-    const currentRemaining = timer.running && timer.endsAt
-      ? Math.max(0, (timer.endsAt - Date.now()) / 1000)
-      : timer.remainingSec;
-    const elapsedMin = Math.round((timer.durationSec - currentRemaining) / 60);
     const note = els.checkinNote.value.trim();
-    if (!note && elapsedMin === 0) {
-      els.checkinStatus.textContent = "Run a focus session first, or write what you covered, then check in.";
+    const timerFinished = !timer.running && timer.remainingSec <= 0;
+    if (!note && !timerFinished) {
+      els.checkinStatus.textContent = "Write what you covered, then check in. Leaderboard minutes count only when the timer finishes.";
       els.checkinNote.focus();
       return;
     }
-    const minutes = Math.max(0, elapsedMin);
     const record = {
       dateKey: todayKey(),
       note: note || "Focus session",
       goal: state.goal || "",
-      minutes,
       at: new Date().toISOString()
     };
     state.checkins.push(record);
     els.checkinNote.value = "";
     saveState();
-    stopTimer();
-    timer.remainingSec = timer.durationSec;
-    els.timerState.textContent = "Checked in. Set the next goal whenever you're ready.";
     els.checkinStatus.textContent = "Checked in. Streak updated. Consistency is the whole game.";
-    renderTimer();
-    renderRoom();
     renderCheckins();
-    renderLeaderboard();
-    pushTimerToRoom();
 
     if (live.enabled && live.code && live.checkinsRef) {
-      live.myMinutes += minutes;
       try {
         await live.checkinsRef.push({
           name: displayName(),
           note: record.note,
           goal: record.goal,
-          minutes,
+          minutes: 0,
           at: Date.now(),
           clientId: state.clientId
         });
-        await updatePresence("checked in");
       } catch (err) {
         els.checkinStatus.textContent = "Checked in on this device. It could not sync to the room, check your connection.";
       }
-    } else {
-      updatePresence("checked in");
     }
   });
 
@@ -1132,12 +1356,31 @@ if (typeof document !== "undefined") {
   renderCheckins();
   renderLeaderboard();
 
-  if (live.enabled && state.room && state.room.code) {
+  const inviteCode = parseInviteRoomCode(window.location.search);
+  if (inviteCode) {
+    els.joinCode.value = inviteCode;
+    const roomSection = document.getElementById("room");
+    if (roomSection) roomSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!live.enabled) {
+      els.roomStatus.textContent = "Live rooms are unavailable right now, so room " + inviteCode + " cannot be joined yet. Check your connection and refresh.";
+    } else if (state.displayName && state.displayName.trim()) {
+      joinLiveRoom(inviteCode);
+    } else {
+      els.roomStatus.textContent = "Enter your name to join room " + inviteCode + ", then tap Join.";
+      els.displayName.focus({ preventScroll: true });
+    }
+  } else if (live.enabled && state.room && state.room.code) {
     joinLiveRoom(normalizeRoomCode(state.room.code), { silent: true });
   }
 }
 
-/* Node export for math verification (ignored in the browser) */
+/* Node export for verification (ignored in the browser) */
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { calculatePlan, computeStreak, isFirebaseConfigReady, normalizeDisplayName, normalizeRoomCode, timerRemainingFromRemote, sortMembersByMinutes, GRADE_POINTS, SAMPLE_COURSES };
+  module.exports = {
+    calculatePlan, computeStreak, isFirebaseConfigReady, normalizeDisplayName,
+    normalizeRoomCode, timerRemainingFromRemote, sortMembersByMinutes,
+    buildInviteUrl, parseInviteRoomCode, presenceLabel, sortMembersByPresence,
+    sessionPresenceMs, isCreditEligible, earnedMinutesForDuration,
+    GRADE_POINTS, SAMPLE_COURSES
+  };
 }

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=live1">
+  <link rel="stylesheet" href="styles.css?v=live2">
 </head>
 <body>
   <a class="skip-link" href="#planner">Skip to CGPA planner</a>
@@ -51,19 +51,19 @@
         </ul>
       </div>
 
-      <div class="hero-card" aria-label="Illustrative study room preview">
+      <div class="hero-card" aria-label="How live study rooms work">
         <div class="hero-card-head">
           <span class="live-dot" aria-hidden="true"></span>
-          <span class="live-label" id="heroLiveLabel">Demo room preview</span>
+          <span class="live-label" id="heroLiveLabel">Live rooms are on</span>
         </div>
-        <h2>Night Grind</h2>
-        <p class="muted">Tonight's goal: highest-impact course first</p>
+        <h2>Study together, live</h2>
+        <p class="muted">One room, one goal, one shared timer.</p>
         <ul class="preview-list">
-          <li><span class="avatar avatar-purple" aria-hidden="true">Y</span> You <span class="preview-time">locked in</span></li>
-          <li><span class="avatar avatar-cyan" aria-hidden="true">A</span> Ada <span class="demo-tag">demo</span> <span class="preview-time">focused</span></li>
-          <li><span class="avatar avatar-pink" aria-hidden="true">T</span> Tunde <span class="demo-tag">demo</span> <span class="preview-time">focused</span></li>
+          <li><span class="avatar avatar-purple" aria-hidden="true">1</span> Create a room <span class="preview-time">get a code</span></li>
+          <li><span class="avatar avatar-cyan" aria-hidden="true">2</span> Share the invite link <span class="preview-time">friends join live</span></li>
+          <li><span class="avatar avatar-pink" aria-hidden="true">3</span> Start focus together <span class="preview-time">earn minutes at the finish</span></li>
         </ul>
-        <p class="hero-card-note" id="heroRoomNote">Room members shown here are a local demo. Live rooms need Firebase setup, see the README.</p>
+        <p class="hero-card-note" id="heroRoomNote">Create a room below, copy the invite link, and your people join from their own devices.</p>
       </div>
     </section>
 
@@ -188,9 +188,9 @@
       <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> Step 2 · Lock in</p>
       <h2 id="room-heading" class="section-title">Study Room</h2>
       <p class="section-sub">
-        <span id="roomModeNote">Create a room or join with a code, set tonight's goal, run the focus timer,
-        and check in when you're done. Live rooms need Firebase setup, so this page is
-        currently in local demo mode: room members marked “demo” are simulated.</span>
+        <span id="roomModeNote">Live rooms are on. Create a room or join with an invite link, set tonight's goal,
+        run the shared focus timer, and check in when you're done. Members, goal, timer,
+        and check-ins sync in real time.</span>
       </p>
 
       <div class="room-grid">
@@ -206,6 +206,7 @@
           </div>
           <div class="room-actions">
             <button id="createRoomBtn" class="btn btn-primary" type="button">Create room</button>
+            <button id="copyInviteBtn" class="btn btn-ghost" type="button" hidden>Copy invite link</button>
             <button id="leaveRoomBtn" class="btn btn-ghost" type="button" hidden>Leave room</button>
           </div>
           <div class="field">
@@ -216,6 +217,7 @@
             </div>
           </div>
           <p id="roomStatus" class="room-status" aria-live="polite">No room yet. Create one or join with a code.</p>
+          <p id="inviteStatus" class="muted small" aria-live="polite"></p>
 
           <h3 class="sub-heading">Members</h3>
           <ul id="memberList" class="member-list"></ul>
@@ -263,10 +265,10 @@
             <span id="streakCount" class="streak-value">0</span>
             <span class="muted">day streak</span>
           </div>
-          <p class="muted small"><span id="totalCheckins">0</span> total check-ins · <span id="totalFocusMinutes">0</span> focused minutes logged</p>
+          <p class="muted small"><span id="totalCheckins">0</span> total check-ins · <span id="totalFocusMinutes">0</span> earned focus minutes</p>
 
           <h3 class="sub-heading">Room leaderboard</h3>
-          <p class="muted small" id="leaderboardNote">Focused minutes. Demo members are simulated in local demo mode.</p>
+          <p class="muted small" id="leaderboardNote">Minutes are earned only when a shared timer finishes. Be present for at least half the session and at the finish to earn them.</p>
           <ol id="leaderboardList" class="leaderboard-list"></ol>
 
           <h3 class="sub-heading" id="recentCheckinsHeading">Recent check-ins</h3>
@@ -328,7 +330,7 @@
         </article>
         <article class="feature-card">
           <h3>Accountability rooms</h3>
-          <p>Room codes, tonight's goal, a focus timer, check-ins, streaks, and a leaderboard, social pressure, used kindly.</p>
+          <p>Invite links, tonight's goal, one shared timer, live presence, check-ins, streaks, and an honest leaderboard, social pressure, used kindly.</p>
         </article>
         <article class="feature-card">
           <h3>Works anywhere</h3>
@@ -336,7 +338,7 @@
         </article>
         <article class="feature-card">
           <h3>Hackathon MVP, honest scope</h3>
-          <p id="honestScopeText">Live rooms run on Firebase Realtime Database when configured. Without Firebase setup, rooms stay in local demo mode on your device.</p>
+          <p id="honestScopeText">Live rooms run on Firebase Realtime Database. Your planner and personal streak stay saved in your browser.</p>
         </article>
       </div>
     </section>
@@ -351,13 +353,13 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <p><strong>StudyArena</strong>: Plan it. Lock in. Earn it.</p>
-      <p class="muted" id="footerRoomNote">Built by Cipher · Hackathon MVP · Live rooms need Firebase setup.</p>
+      <p class="muted" id="footerRoomNote">Built by Cipher · Hackathon MVP · Live rooms powered by Firebase.</p>
     </div>
   </footer>
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-  <script src="firebase-config.js?v=live1"></script>
-  <script src="app.js?v=live1"></script>
+  <script src="firebase-config.js?v=live2"></script>
+  <script src="app.js?v=live2"></script>
 </body>
 </html>
