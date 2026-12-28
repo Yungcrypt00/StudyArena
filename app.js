@@ -196,6 +196,36 @@ function earnedMinutesForDuration(durationSec) {
   return Math.max(0, Math.round((Number(durationSec) || 0) / 60));
 }
 
+function nextTimerVersion(lastSeenVersion, nowMs) {
+  const floor = Math.max(0, Number(lastSeenVersion) || 0);
+  const clock = Math.max(0, Number(nowMs) || Date.now()) * 1000;
+  return Math.max(clock, floor + 1);
+}
+
+// Decide whether a remote timer snapshot may replace local timer state.
+// Versions are monotonic across writes. An echo of our own latest write is a
+// no-op. Anything older than the newest version we have written or applied
+// is stale and must never stop a locally running timer.
+function shouldApplyRemoteTimer(input) {
+  const localVersion = Math.max(0, Number(input && input.localVersion) || 0);
+  const appliedVersion = Math.max(0, Number(input && input.appliedVersion) || 0);
+  const remoteVersion = Math.max(0, Number(input && input.remoteVersion) || 0);
+  const newestKnown = Math.max(localVersion, appliedVersion);
+  if (remoteVersion > 0 && remoteVersion === localVersion) return "echo";
+  if (remoteVersion > 0 && remoteVersion < newestKnown) return "stale";
+  if (remoteVersion > 0 && remoteVersion === appliedVersion) return "echo";
+  if (remoteVersion === 0 && newestKnown > 0) {
+    // Legacy unversioned snapshot. Only trust it if it is clearly newer
+    // than our last local write, otherwise it may be a delayed paused state.
+    const remoteUpdatedAt = Math.max(0, Number(input && input.remoteUpdatedAt) || 0);
+    const localUpdatedAt = Math.max(0, Number(input && input.localUpdatedAt) || 0);
+    if (input && input.localRunning && !input.remoteRunning &&
+        remoteUpdatedAt <= localUpdatedAt) return "stale";
+    if (remoteUpdatedAt > 0 && localUpdatedAt > 0 && remoteUpdatedAt < localUpdatedAt) return "stale";
+  }
+  return "apply";
+}
+
 /* ---------- Browser app ---------- */
 
 if (typeof document !== "undefined") {
@@ -523,7 +553,12 @@ if (typeof document !== "undefined") {
     handledFinishSessions: new Set(),
     goalDebounceId: null,
     lastSentGoal: null,
-    busy: false
+    busy: false,
+    lastLocalTimerVersion: 0,
+    lastAppliedTimerVersion: 0,
+    lastLocalTimerWriteAt: 0,
+    timerWriteChain: Promise.resolve(),
+    timerHealId: null
   };
 
   (function initFirebase() {
@@ -677,6 +712,11 @@ if (typeof document !== "undefined") {
     live.members = [];
     live.checkins = [];
     live.sessionPresence = null;
+    live.lastLocalTimerVersion = 0;
+    live.lastAppliedTimerVersion = 0;
+    live.lastLocalTimerWriteAt = 0;
+    if (live.timerHealId) clearTimeout(live.timerHealId);
+    live.timerHealId = null;
   }
 
   function serverTimestamp() {
@@ -823,7 +863,7 @@ if (typeof document !== "undefined") {
     renderTimer();
     if (live.code && sessionId) {
       creditFinishedSession(sessionId, durationSec);
-      pushTimerToRoom();
+      pushTimerToRoom(sessionId);
     } else {
       els.timerState.textContent = "Session complete. Join a room to earn leaderboard minutes, check in and bank that streak.";
     }
@@ -845,25 +885,76 @@ if (typeof document !== "undefined") {
     renderTimer();
   }
 
-  function pushTimerToRoom() {
+  function pushTimerToRoom(expectedSessionId) {
     if (!live.enabled || !live.roomRef) return;
-    live.roomRef.child("timer").set({
+    // A finish push must not overwrite a newer session started since.
+    if (expectedSessionId !== undefined && timer.sessionId !== expectedSessionId) return;
+    const now = Date.now();
+    const version = nextTimerVersion(
+      Math.max(live.lastLocalTimerVersion, live.lastAppliedTimerVersion), now);
+    live.lastLocalTimerVersion = version;
+    live.lastLocalTimerWriteAt = now;
+    const payload = {
       durationSec: timer.durationSec,
-      endsAt: timer.running ? Date.now() + Math.round(timer.remainingSec * 1000) : null,
+      endsAt: timer.running ? now + Math.round(timer.remainingSec * 1000) : null,
       remainingSec: Math.round(timer.remainingSec),
       running: timer.running,
       sessionId: timer.sessionId || null,
       startedAt: timer.startedAt || null,
       updatedBy: state.clientId,
-      updatedAt: Date.now()
-    }).catch(() => {
-      els.timerState.textContent = "Timer is running on this device, but it could not sync to the room.";
-    });
+      updatedAt: now,
+      version
+    };
+    const timerRef = live.roomRef.child("timer");
+    // Serialize writes so a Set custom paused write can never land after
+    // the Start write that followed it.
+    live.timerWriteChain = live.timerWriteChain
+      .then(() => timerRef.set(payload))
+      .catch(() => {
+        if (payload.running) {
+          els.timerState.textContent = "Timer is running on this device, but it could not sync to the room.";
+        }
+      });
+  }
+
+  function scheduleTimerHeal() {
+    // The server holds a stale timer state older than our local one.
+    // Re-push local state once so other members converge on it.
+    if (live.timerHealId || !live.code) return;
+    live.timerHealId = setTimeout(() => {
+      live.timerHealId = null;
+      pushTimerToRoom();
+    }, 600);
   }
 
   function applyRemoteTimer(remoteTimer) {
     const parsed = timerRemainingFromRemote(remoteTimer, Date.now());
     if (!parsed) return;
+    const remoteVersion = Math.max(0, Number(remoteTimer.version) || 0);
+    const decision = shouldApplyRemoteTimer({
+      localVersion: live.lastLocalTimerVersion,
+      appliedVersion: live.lastAppliedTimerVersion,
+      remoteVersion,
+      remoteUpdatedAt: Number(remoteTimer.updatedAt) || 0,
+      localUpdatedAt: live.lastLocalTimerWriteAt,
+      localRunning: timer.running,
+      remoteRunning: parsed.running
+    });
+    if (decision === "echo") {
+      live.lastAppliedTimerVersion = Math.max(live.lastAppliedTimerVersion, remoteVersion);
+      return;
+    }
+    if (decision === "stale") {
+      // Never let a delayed paused snapshot stop a newer local timer.
+      // If the server state disagrees with ours, heal it with a re-push.
+      const remoteSessionId = typeof remoteTimer.sessionId === "string" ? remoteTimer.sessionId : null;
+      if (parsed.running !== timer.running || remoteSessionId !== timer.sessionId ||
+          parsed.durationSec !== timer.durationSec) {
+        scheduleTimerHeal();
+      }
+      return;
+    }
+    live.lastAppliedTimerVersion = Math.max(live.lastAppliedTimerVersion, remoteVersion);
     const wasRunning = timer.running;
     const previousSessionId = timer.sessionId;
     timer.durationSec = parsed.durationSec;
@@ -1079,7 +1170,9 @@ if (typeof document !== "undefined") {
           running: false,
           sessionId: null,
           startedAt: null,
-          updatedBy: state.clientId
+          updatedBy: state.clientId,
+          updatedAt: Date.now(),
+          version: nextTimerVersion(0, Date.now())
         }
       };
       await live.db.ref("rooms/" + code).set(roomData);
@@ -1381,6 +1474,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeRoomCode, timerRemainingFromRemote, sortMembersByMinutes,
     buildInviteUrl, parseInviteRoomCode, presenceLabel, sortMembersByPresence,
     sessionPresenceMs, isCreditEligible, earnedMinutesForDuration,
+    nextTimerVersion, shouldApplyRemoteTimer,
     GRADE_POINTS, SAMPLE_COURSES
   };
 }
