@@ -8,7 +8,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=live4">
+  <meta name="theme-color" content="#050505">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="StudyArena">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css?v=live5">
 </head>
 <body>
   <a class="skip-link" href="#planner">Skip to CGPA planner</a>
@@ -43,7 +52,9 @@
         <div class="hero-actions">
           <a class="btn btn-primary" href="#planner">Start planning</a>
           <a class="btn btn-ghost" href="#room">Enter a study room</a>
+          <button class="btn btn-ghost" id="installAppBtn" type="button" hidden>Install app</button>
         </div>
+        <p class="install-hint muted small" id="installHint" hidden>On iPhone or iPad: tap Share, then Add to Home Screen to install StudyArena.</p>
         <ul class="hero-points">
           <li>Backwards CGPA planning on a 5.0 scale</li>
           <li>Course impact &amp; priority ranking</li>
@@ -359,7 +370,7 @@
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-  <script src="firebase-config.js?v=live4"></script>
-  <script src="app.js?v=live4"></script>
+  <script src="firebase-config.js?v=live5"></script>
+  <script src="app.js?v=live5"></script>
 </body>
 </html>

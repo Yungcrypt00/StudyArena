@@ -1488,6 +1488,57 @@ if (typeof document !== "undefined") {
   } else if (live.enabled && state.room && state.room.code) {
     joinLiveRoom(normalizeRoomCode(state.room.code), { silent: true });
   }
+
+  /* ----- PWA install + service worker ----- */
+
+  (function setupPwa() {
+    const installBtn = document.getElementById("installAppBtn");
+    const installHint = document.getElementById("installHint");
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    let deferredInstallPrompt = null;
+
+    if (!isStandalone) {
+      window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        if (installBtn) installBtn.hidden = false;
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener("click", async () => {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          try { await deferredInstallPrompt.userChoice; } catch (err) { /* dismissed */ }
+          deferredInstallPrompt = null;
+          installBtn.hidden = true;
+        });
+      }
+
+      window.addEventListener("appinstalled", () => {
+        deferredInstallPrompt = null;
+        if (installBtn) installBtn.hidden = true;
+        if (installHint) installHint.hidden = true;
+      });
+
+      const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
+        (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+      const isSafari = /safari/i.test(window.navigator.userAgent) &&
+        !/crios|fxios|edgios/i.test(window.navigator.userAgent);
+      if (isIos && isSafari && installHint) installHint.hidden = false;
+    }
+
+    if ("serviceWorker" in navigator &&
+        (window.location.protocol === "https:" ||
+         window.location.hostname === "localhost" ||
+         window.location.hostname === "127.0.0.1")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js").catch(() => {
+          /* Offline support is a bonus, the site works without it. */
+        });
+      });
+    }
+  })();
 }
 
 /* Node export for verification (ignored in the browser) */

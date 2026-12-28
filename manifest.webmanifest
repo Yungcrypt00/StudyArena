@@ -1,0 +1,24 @@
+{
+  "background_color": "#050505",
+  "description": "Plan your CGPA backwards, prioritise the courses that matter most, then lock in with live study rooms, a shared focus timer, and an honest leaderboard.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "icon.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "any",
+      "src": "icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "name": "StudyArena: Plan it. Lock in. Earn it.",
+  "scope": ".",
+  "short_name": "StudyArena",
+  "start_url": ".",
+  "theme_color": "#050505"
+}

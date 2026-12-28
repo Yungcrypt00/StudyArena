@@ -323,3 +323,5 @@ h1 {
   .btn { transition: none; }
   .btn:hover { transform: none; }
 }
+
+.install-hint { margin-top: 0.75rem; }

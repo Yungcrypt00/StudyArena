@@ -155,6 +155,20 @@ npx serve .
 5. Your site will be live at `https://<your-username>.github.io/studyarena/`
    within a minute or two.
 
+## Install as app
+
+StudyArena is an installable PWA, so it can live on your home screen and
+open full screen like a native app, from the same link.
+
+- **Android (Chrome):** open the site, then tap **Install app** in the hero
+  when it appears, or use the Chrome menu and choose **Install app** or
+  **Add to Home screen**.
+- **iPhone or iPad (Safari):** tap **Share**, then **Add to Home Screen**.
+
+The planner loads offline from the app shell cache. Live rooms still need a
+connection, since presence, the shared timer, and the leaderboard sync in
+real time through Firebase.
+
 ## Project structure
 
 ```
@@ -162,7 +176,10 @@ studyarena-site/
 ├── index.html          # Page structure: hero, planner, room, how-it-works, features
 ├── styles.css          # Premium dark theme, responsive layout, focus states
 ├── firebase-config.js  # Your Firebase Web config (placeholder until setup)
-├── app.js              # CGPA math, planner UI, live rooms, shared timer, check-ins
+├── app.js              # CGPA math, planner UI, live rooms, shared timer, check-ins, PWA install
+├── manifest.webmanifest # PWA manifest: name, icons, standalone display
+├── sw.js               # Service worker: offline app shell, network-first updates
+├── icon.svg            # Icon source artwork
 ├── README.md           # This file
 └── .gitignore
 ```
